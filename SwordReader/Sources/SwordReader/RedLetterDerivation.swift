@@ -106,9 +106,18 @@ public enum RedLetterDerivation {
             }
             let kcov = kfrac.reduce(0.0) { $0 + $1.end - $1.start }
             let startsIn = (startsInside[entry.verse] ?? false) || g.depthIn > 0
-            let (segs, seeded) = mode == .brackets
-                ? segmentsBrackets(chars, startsInside: startsIn)
-                : toggleSegments(chars, kfrac: kfrac, kcov: kcov)
+            // An if/else with the tuple type spelled out, not a
+            // ternary: the ternary form of this expression fails
+            // to type-check in some toolchains ("failed to
+            // produce diagnostic for expression", seen in a
+            // local Xcode build on Nov 28, 2026).
+            let segs: [(start: Int, end: Int)]
+            let seeded: Int?
+            if mode == .brackets {
+                (segs, seeded) = segmentsBrackets(chars, startsInside: startsIn)
+            } else {
+                (segs, seeded) = toggleSegments(chars, kfrac: kfrac, kcov: kcov)
+            }
             var painted: [(start: Int, end: Int)] = []
             if segs.isEmpty {
                 // No delimiters to locate the speech by: paint
