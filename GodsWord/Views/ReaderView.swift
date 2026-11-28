@@ -30,6 +30,8 @@ struct ReaderView: View {
     @State private var panelCollapsed = true
     @State private var strongsKey: String?
     @State private var dwellTask: Task<Void, Never>?
+    /// Read-aloud playback for the chapter on screen (REQ-RA).
+    @State private var speech = SpeechService()
     @State private var availableVersions: [BibleVersion] = []
     @State private var viewSize: CGSize = .zero
     /// The reader's frame in window coordinates. The swipe observer
@@ -516,6 +518,11 @@ struct ReaderView: View {
         .onChange(of: history.testament) { selectedVerses = [] }
         .onChange(of: history.book) { selectedVerses = [] }
         .onChange(of: history.chapter) { selectedVerses = [] }
+        // Read-aloud belongs to the chapter and version it
+        // started on: any move stops it (REQ-RA-5), as does
+        // leaving the reader.
+        .onChange(of: chapterKey) { speech.stop() }
+        .onDisappear { speech.stop() }
         // A verse-note jump to the chapter already on screen lands
         // at once; a chapter-changing jump is applied by the load
         // task above instead (REQ-NT-21).
@@ -1176,10 +1183,51 @@ struct ReaderView: View {
     /// scale with the phone's Text Size via ScaledMetric
     /// (19pt icons in a 28pt row at the default size), not
     /// hard-coded constants (Nov 9, 2026).
+    /// Starts read-aloud for the chapter on screen (REQ-RA-3):
+    /// from the first selected verse when verses are selected,
+    /// otherwise from verse 1.
+    private func startSpeech() {
+        speech.speak(verses: verses,
+                     startingVerse: selectedVerses.min(),
+                     language: history.version.language)
+    }
+
     private var bottomControl: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 20) {
+                    // Read-aloud (REQ-RA-2): at the left of the
+                    // chapter controls, set off by the same
+                    // divider the selection actions use. The
+                    // speaker shows only when iOS has a voice
+                    // for this version's language (REQ-RA-1);
+                    // while reading, pause/play and stop take
+                    // its place (REQ-RA-5).
+                    if speech.state != .idle {
+                        Button {
+                            if speech.state == .speaking { speech.pause() }
+                            else { speech.resume() }
+                        } label: {
+                            Label(speech.state == .speaking ? "Pause" : "Resume",
+                                  systemImage: speech.state == .speaking ? "pause.fill" : "play.fill")
+                        }
+                        .labelStyle(.iconOnly)
+                        Button { speech.stop() } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                        }
+                        .labelStyle(.iconOnly)
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.4))
+                            .frame(width: 1, height: bottomRowHeight * 22 / 28)
+                    } else if SpeechService.isSupported(language: history.version.language) {
+                        Button { startSpeech() } label: {
+                            Label("Read Aloud", systemImage: "speaker.wave.3")
+                        }
+                        .labelStyle(.iconOnly)
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.4))
+                            .frame(width: 1, height: bottomRowHeight * 22 / 28)
+                    }
                     Button { turnChapter(by: -1) } label: {
                         Label("Previous", systemImage: "chevron.left")
                     }
