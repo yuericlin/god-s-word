@@ -27,6 +27,16 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     /// consumed when it lands.
     private var pendingSpeech: (utterances: [SpeechText.Utterance],
                                 voiceCode: String)?
+    /// The reading in progress, kept so a finished chapter can
+    /// start over when repeat is on (REQ-RA-6); set when speech
+    /// actually starts, cleared by stop and by a finish that
+    /// does not repeat.
+    private var activeReading: (utterances: [SpeechText.Utterance],
+                                voiceCode: String)?
+    /// Whether the reading in progress repeats at the end —
+    /// captured when the reading starts, so flipping the
+    /// setting mid-reading applies to the next reading.
+    private var repeatEnabled = false
     /// Incremented by every speak and stop, so an activation
     /// that lands after the user stopped (or started a newer
     /// reading) does nothing.
@@ -55,10 +65,13 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
 
     /// Starts reading the chapter's verses from `startingVerse`
     /// (or the first verse when nil), in a voice for `language`
-    /// at the iOS default rate. No-op when no installed voice
-    /// speaks the language or nothing speakable remains.
+    /// at the iOS default rate. With `repeatChapter` the reading
+    /// starts over each time it finishes, until stopped
+    /// (REQ-RA-6). No-op when no installed voice speaks the
+    /// language or nothing speakable remains.
     func speak(verses: [(verse: Int, text: String)],
-               startingVerse: Int?, language: String) {
+               startingVerse: Int?, language: String,
+               repeatChapter: Bool) {
         let available = AVSpeechSynthesisVoice.speechVoices().map(\.language)
         guard let voiceCode = SpeechText.voiceLanguage(
                   for: language, available: available)
@@ -70,6 +83,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         speakGeneration += 1
         let generation = speakGeneration
         pendingSpeech = (utterances, voiceCode)
+        repeatEnabled = repeatChapter
         // The session is configured and activated off the main
         // thread (see sessionQueue); speech starts when that
         // lands, unless a stop or a newer reading superseded
@@ -86,6 +100,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
                           language: pending.voiceCode)
                 else { return }
                 self.pendingSpeech = nil
+                self.activeReading = pending
                 self.utterancesRemaining = pending.utterances.count
                 for u in pending.utterances {
                     let utterance = AVSpeechUtterance(string: u.text)
@@ -114,6 +129,8 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     func stop() {
         speakGeneration += 1
         pendingSpeech = nil
+        activeReading = nil
+        repeatEnabled = false
         if synthesizer.isSpeaking || synthesizer.isPaused {
             utterancesRemaining = 0
             synthesizer.stopSpeaking(at: .immediate)
@@ -130,12 +147,29 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         Task { @MainActor in
             guard self.utterancesRemaining > 0 else { return }
             self.utterancesRemaining -= 1
-            if self.utterancesRemaining == 0 {
-                self.state = .idle
-                Self.sessionQueue.async {
-                    try? AVAudioSession.sharedInstance().setActive(
-                        false, options: .notifyOthersOnDeactivation)
+            guard self.utterancesRemaining == 0 else { return }
+            // Repeat (REQ-RA-6): start the same reading over —
+            // same chapter, same starting verse — and keep the
+            // session active; anything else ends playback.
+            if self.repeatEnabled,
+               let reading = self.activeReading,
+               let voice = AVSpeechSynthesisVoice(
+                   language: reading.voiceCode) {
+                self.utterancesRemaining = reading.utterances.count
+                for u in reading.utterances {
+                    let utterance = AVSpeechUtterance(string: u.text)
+                    utterance.voice = voice
+                    self.synthesizer.speak(utterance)
                 }
+                self.state = .speaking
+                return
+            }
+            self.activeReading = nil
+            self.repeatEnabled = false
+            self.state = .idle
+            Self.sessionQueue.async {
+                try? AVAudioSession.sharedInstance().setActive(
+                    false, options: .notifyOthersOnDeactivation)
             }
         }
     }

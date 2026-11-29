@@ -87,6 +87,11 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    NavigationLink {
+                        ReadAloudSettingsView()
+                    } label: {
+                        Text("Read aloud")
+                    }
                 }
 
                 Section("Auxiliary") {
@@ -908,5 +913,19 @@ struct ParallelSettingsView: View {
         } header: {
             Text(title)
         }
+    }
+}
+
+/// Read-aloud settings (REQ-RA-6), reached from the Bible
+/// section's "Read aloud" row.
+struct ReadAloudSettingsView: View {
+    @EnvironmentObject private var personalData: PersonalData
+
+    var body: some View {
+        List {
+            Toggle("Repeat after chapter ends",
+                   isOn: $personalData.repeatChapter)
+        }
+        .navigationTitle("Read aloud")
     }
 }

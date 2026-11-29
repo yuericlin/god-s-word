@@ -1439,4 +1439,13 @@ Multiple (KJV Gen 1:1-2):
   while paused, play (resume) and stop. Stopping — by the
   stop button, the chapter ending, a chapter/book/version
   change, or leaving the reader — returns to the speaker.
-  A finished chapter does not advance to the next.
+  A finished chapter does not advance to the next; it starts
+  over only when the repeat setting is on (REQ-RA-6).
+- **REQ-RA-6:** Read-aloud settings live on their own page,
+  reached from the Bible section's "Read aloud" row. The
+  page's "Repeat after chapter ends" toggle (default off)
+  controls whether a finished reading starts the same
+  chapter over — from the same starting verse — and keeps
+  looping until playback is stopped or the reading is
+  interrupted (REQ-RA-5). The value is read when a reading
+  starts; changing it mid-reading applies to the next one.

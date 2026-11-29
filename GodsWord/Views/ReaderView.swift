@@ -1189,7 +1189,8 @@ struct ReaderView: View {
     private func startSpeech() {
         speech.speak(verses: verses,
                      startingVerse: selectedVerses.min(),
-                     language: history.version.language)
+                     language: history.version.language,
+                     repeatChapter: personalData.repeatChapter)
     }
 
     private var bottomControl: some View {
