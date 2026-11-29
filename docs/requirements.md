@@ -274,8 +274,8 @@ Multiple (KJV Gen 1:1-2):
   order, times, and source with them.)
 - **REQ-NT-23:** In addition to its flag (REQ-NT-5), a
   verse-level note underlines the text of every verse in its
-  scope (REQ-NT-22) with a dotted underline in the flag's
-  blue. The underline covers the verse text only — never the
+  scope (REQ-NT-22) with a thick dotted underline in the
+  flag's blue. The underline covers the verse text only — never the
   verse number or the flags — in both the plain and the
   Strong's renderings. Chapter and book notes get no
   underline.

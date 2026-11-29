@@ -979,8 +979,8 @@ struct ReaderView: View {
         }
     }
 
-    /// Dotted underline in the flag's blue under the text of a
-    /// verse a verse-level note covers (REQ-NT-23), in addition
+    /// Thick dotted underline in the flag's blue under the
+    /// text of a verse a verse-level note covers (REQ-NT-23), in addition
     /// to the flag itself. Only the text is underlined — never
     /// the verse number or the flags. Runs after every other
     /// painter: applyVerseLink clears underline styles, so an
@@ -992,7 +992,7 @@ struct ReaderView: View {
         guard prefix < attr.characters.count else { return }
         let r = attr.index(attr.startIndex, offsetByCharacters: prefix)
             ..< attr.endIndex
-        attr[r].underlineStyle = [.single, .patternDot]
+        attr[r].underlineStyle = [.thick, .patternDot]
         attr[r].underlineColor = .blue
     }
 
