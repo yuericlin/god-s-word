@@ -6,6 +6,12 @@ import AVFoundation
 import Foundation
 import SwordReader
 
+/// Main-actor isolated: every entry point is a SwiftUI control
+/// or a delegate callback that hops here — and the isolation is
+/// also what keeps the class's mutable observable state clear
+/// of the Sendable check Swift 6 applies to delegate-
+/// conforming classes (a mutable stored property there warns).
+@MainActor
 @Observable
 final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     enum State { case idle, speaking, paused }
@@ -16,6 +22,22 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     /// When the delegate reports the last one done, playback is
     /// over and the controls return to the speaker button.
     private var utterancesRemaining = 0
+    /// The reading an audio-session activation is being prepared
+    /// for: set before the activation hops off the main thread,
+    /// consumed when it lands.
+    private var pendingSpeech: (utterances: [SpeechText.Utterance],
+                                voiceCode: String)?
+    /// Incremented by every speak and stop, so an activation
+    /// that lands after the user stopped (or started a newer
+    /// reading) does nothing.
+    private var speakGeneration = 0
+
+    /// Serial queue for the audio-session calls: setting the
+    /// category and activating can block while they round-trip
+    /// to the audio server, and Xcode flags them as a hang risk
+    /// on the main thread — so they never run there.
+    private static let sessionQueue =
+        DispatchQueue(label: "godsword.speech.session")
 
     override init() {
         super.init()
@@ -24,7 +46,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
 
     /// Whether iOS has a voice for this language at all
     /// (REQ-RA-1): the read-aloud button appears only then.
-    static func isSupported(language: String) -> Bool {
+    nonisolated static func isSupported(language: String) -> Bool {
         SpeechText.voiceLanguage(
             for: language,
             available: AVSpeechSynthesisVoice.speechVoices().map(\.language)
@@ -39,23 +61,40 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
                startingVerse: Int?, language: String) {
         let available = AVSpeechSynthesisVoice.speechVoices().map(\.language)
         guard let voiceCode = SpeechText.voiceLanguage(
-                  for: language, available: available),
-              let voice = AVSpeechSynthesisVoice(language: voiceCode)
+                  for: language, available: available)
         else { return }
         let utterances = SpeechText.utterances(
             verses: verses, startingVerse: startingVerse)
         guard !utterances.isEmpty else { return }
         stop()
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio)
-        try? session.setActive(true)
-        utterancesRemaining = utterances.count
-        for u in utterances {
-            let utterance = AVSpeechUtterance(string: u.text)
-            utterance.voice = voice
-            synthesizer.speak(utterance)
+        speakGeneration += 1
+        let generation = speakGeneration
+        pendingSpeech = (utterances, voiceCode)
+        // The session is configured and activated off the main
+        // thread (see sessionQueue); speech starts when that
+        // lands, unless a stop or a newer reading superseded
+        // this one in the meantime.
+        Self.sessionQueue.async { [weak self] in
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .spokenAudio)
+            try? session.setActive(true)
+            Task { @MainActor in
+                guard let self,
+                      self.speakGeneration == generation,
+                      let pending = self.pendingSpeech,
+                      let voice = AVSpeechSynthesisVoice(
+                          language: pending.voiceCode)
+                else { return }
+                self.pendingSpeech = nil
+                self.utterancesRemaining = pending.utterances.count
+                for u in pending.utterances {
+                    let utterance = AVSpeechUtterance(string: u.text)
+                    utterance.voice = voice
+                    self.synthesizer.speak(utterance)
+                }
+                self.state = .speaking
+            }
         }
-        state = .speaking
     }
 
     func pause() {
@@ -73,6 +112,8 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     /// Stops playback and returns the controls to the speaker
     /// button (REQ-RA-5).
     func stop() {
+        speakGeneration += 1
+        pendingSpeech = nil
         if synthesizer.isSpeaking || synthesizer.isPaused {
             utterancesRemaining = 0
             synthesizer.stopSpeaking(at: .immediate)
@@ -82,21 +123,27 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: AVSpeechSynthesizerDelegate
 
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
-                           didFinish utterance: AVSpeechUtterance) {
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer,
+        didFinish utterance: AVSpeechUtterance
+    ) {
         Task { @MainActor in
             guard self.utterancesRemaining > 0 else { return }
             self.utterancesRemaining -= 1
             if self.utterancesRemaining == 0 {
                 self.state = .idle
-                try? AVAudioSession.sharedInstance().setActive(
-                    false, options: .notifyOthersOnDeactivation)
+                Self.sessionQueue.async {
+                    try? AVAudioSession.sharedInstance().setActive(
+                        false, options: .notifyOthersOnDeactivation)
+                }
             }
         }
     }
 
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
-                           didCancel utterance: AVSpeechUtterance) {
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer,
+        didCancel utterance: AVSpeechUtterance
+    ) {
         Task { @MainActor in
             if self.utterancesRemaining == 0 { self.state = .idle }
         }
