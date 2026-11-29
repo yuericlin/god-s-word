@@ -796,6 +796,7 @@ struct ReaderView: View {
         applyHighlight(to: &out, verse: number)
         applyRedLetterHighlight(to: &out, verse: number)
         applySelectionHighlight(to: &out, verse: number)
+        applyNoteUnderline(to: &out, verse: number)
         return out
     }
 
@@ -887,6 +888,7 @@ struct ReaderView: View {
             }
         }
         applySelectionHighlight(to: &out, verse: number)
+        applyNoteUnderline(to: &out, verse: number)
         return out
     }
 
@@ -962,6 +964,36 @@ struct ReaderView: View {
     /// exactly this prefix.
     private func versePrefixLength(_ verse: Int) -> Int {
         "\(verse) ".count + noteFlags(for: verse).count + 1
+    }
+
+    /// Whether a verse-level note's scope covers this verse
+    /// (REQ-NT-23): the note's flag sits at its anchor verse
+    /// (REQ-NT-5), but its scope can cover further verses.
+    private func verseHasNoteCoverage(_ verse: Int) -> Bool {
+        personalData.verseNotes.keys.contains { key in
+            guard let p = NoteKey.parse(key) else { return false }
+            return p.testament == history.testament
+                && p.book == history.book
+                && p.chapter == history.chapter
+                && p.scope.contains(verse)
+        }
+    }
+
+    /// Thick dotted underline in the flag's blue under the
+    /// text of a verse a verse-level note covers (REQ-NT-23), in addition
+    /// to the flag itself. Only the text is underlined — never
+    /// the verse number or the flags. Runs after every other
+    /// painter: applyVerseLink clears underline styles, so an
+    /// underline set earlier would be wiped.
+    private func applyNoteUnderline(to attr: inout AttributedString,
+                                    verse: Int) {
+        guard verseHasNoteCoverage(verse) else { return }
+        let prefix = versePrefixLength(verse)
+        guard prefix < attr.characters.count else { return }
+        let r = attr.index(attr.startIndex, offsetByCharacters: prefix)
+            ..< attr.endIndex
+        attr[r].underlineStyle = [.thick, .patternDot]
+        attr[r].underlineColor = .blue
     }
 
     // MARK: - Verse picker (invisible links; rendering unchanged)
