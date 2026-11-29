@@ -1415,3 +1415,28 @@ Multiple (KJV Gen 1:1-2):
   in effect (REQ-PA-7). These are the same remembered
   choices the panel's own sheets edit (REQ-PA-5), so a
   change in either place applies in both.
+
+## 21. Read aloud
+
+- **REQ-RA-1:** The read-aloud button appears only when iOS
+  has a speech voice for the current version's language,
+  checked against the voices installed on the device. A
+  version whose language has no voice shows no button, and
+  nothing is ever read in a fallback language.
+- **REQ-RA-2:** The button sits in the bottom control row at
+  the left of the chapter controls, set off from them by the
+  row's vertical divider.
+- **REQ-RA-3:** Reading speaks the current chapter's plain
+  verse text, from verse 1 — or from the first selected verse
+  when verses are selected. Verse numbers are not spoken,
+  and Strong's numbers and section-heading pilcrows (¶)
+  never reach the synthesizer.
+- **REQ-RA-4:** The voice matches the version's language
+  (Chinese prefers the mainland zh-CN voice); the rate is
+  the iOS default.
+- **REQ-RA-5:** States: idle shows speaker.wave.3 (outline);
+  while speaking, pause and stop buttons take its place;
+  while paused, play (resume) and stop. Stopping — by the
+  stop button, the chapter ending, a chapter/book/version
+  change, or leaving the reader — returns to the speaker.
+  A finished chapter does not advance to the next.
