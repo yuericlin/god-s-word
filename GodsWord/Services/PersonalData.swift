@@ -38,13 +38,16 @@ public struct NoteTimes: Codable, Sendable {
 /// the backup records which module IDs were installed so they can be
 /// re-downloaded from the repository on restore.
 public struct BackupPayload: Codable, Sendable {
-    public var version: Int = 15
+    public var version: Int = 16
     public var fontSize: Double
     public var verseByVerse: Bool
     public var showStrongs: Bool
     /// Red-letter display preference (REQ-RL-2); payloads written
     /// before it existed decode to the default, true.
     public var showRedLetters: Bool
+    /// Read-aloud repeat preference (REQ-RA-6); payloads written
+    /// before it existed decode to the default, false.
+    public var repeatChapter: Bool
     public var positions: [String: ReadingPosition]  // moduleID -> position
     public var installedModuleIDs: [String]
     public var bookmarks: [Bookmark]
@@ -101,7 +104,7 @@ public struct BackupPayload: Codable, Sendable {
     public var backedUpAt: Date
 
     public init(fontSize: Double, verseByVerse: Bool = false, showStrongs: Bool = false,
-                showRedLetters: Bool = true,
+                showRedLetters: Bool = true, repeatChapter: Bool = false,
                 positions: [String: ReadingPosition], installedModuleIDs: [String],
                 bookmarks: [Bookmark] = [], highlights: [Highlight] = [],
                 verseNotes: [String: String] = [:],
@@ -129,6 +132,7 @@ public struct BackupPayload: Codable, Sendable {
         self.verseByVerse = verseByVerse
         self.showStrongs = showStrongs
         self.showRedLetters = showRedLetters
+        self.repeatChapter = repeatChapter
         self.positions = positions
         self.installedModuleIDs = installedModuleIDs
         self.bookmarks = bookmarks
@@ -165,6 +169,7 @@ public struct BackupPayload: Codable, Sendable {
         verseByVerse = try c.decodeIfPresent(Bool.self, forKey: .verseByVerse) ?? false
         showStrongs = try c.decodeIfPresent(Bool.self, forKey: .showStrongs) ?? false
         showRedLetters = try c.decodeIfPresent(Bool.self, forKey: .showRedLetters) ?? true
+        repeatChapter = try c.decodeIfPresent(Bool.self, forKey: .repeatChapter) ?? false
         positions = try c.decode([String: ReadingPosition].self, forKey: .positions)
         installedModuleIDs = try c.decode([String].self, forKey: .installedModuleIDs)
         bookmarks = try c.decodeIfPresent([Bookmark].self, forKey: .bookmarks) ?? []
@@ -201,6 +206,7 @@ public final class PersonalData: ObservableObject {
     private let verseByVerseKey = "gw.verseByVerse.v1"
     private let showStrongsKey = "gw.showStrongs.v1"
     private let showRedLettersKey = "gw.showRedLetters.v1"
+    private let repeatChapterKey = "gw.repeatChapter.v1"
     private let historyLogKey = "gw.historyLog.v1"
     private let lastReadingKey = "gw.lastReading.v1"
     private let bookmarksKey = "gw.bookmarks.v1"
@@ -236,6 +242,7 @@ public final class PersonalData: ObservableObject {
         // Default true (REQ-RL-2): only an explicitly stored value
         // turns red letters off.
         self.showRedLetters = defaults.object(forKey: showRedLettersKey) as? Bool ?? true
+        self.repeatChapter = defaults.bool(forKey: repeatChapterKey)
         let log: [HistoryEntry]
         if let data = defaults.data(forKey: "gw.historyLog.v1"),
            let decoded = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
@@ -330,6 +337,12 @@ public final class PersonalData: ObservableObject {
     /// in versions whose module markup tags them (REQ-RL-2/RL-3).
     @Published public var showRedLetters: Bool {
         didSet { defaults.set(showRedLetters, forKey: showRedLettersKey) }
+    }
+
+    /// When true, a finished read-aloud reading starts the same
+    /// chapter over (REQ-RA-6); default false.
+    @Published public var repeatChapter: Bool {
+        didSet { defaults.set(repeatChapter, forKey: repeatChapterKey) }
     }
 
     /// Full reading history, most recent first. Persisted in UserDefaults.
@@ -1026,6 +1039,7 @@ public final class PersonalData: ObservableObject {
                       verseByVerse: verseByVerse,
                       showStrongs: showStrongs,
                       showRedLetters: showRedLetters,
+                      repeatChapter: repeatChapter,
                       positions: positions,
                       installedModuleIDs: installedModuleIDs,
                       bookmarks: bookmarks,
@@ -1058,6 +1072,7 @@ public final class PersonalData: ObservableObject {
         verseByVerse = payload.verseByVerse
         showStrongs = payload.showStrongs
         showRedLetters = payload.showRedLetters
+        repeatChapter = payload.repeatChapter
         positions = payload.positions
         // Old backups predate bookmarks (decode yields []); don't let
         // those wipe the current ribbons.
@@ -1192,6 +1207,9 @@ public final class PersonalData: ObservableObject {
         /// The panel's height percentage (REQ-AP-22); optional
         /// for the same reason.
         public var panelHeightPercent: Int?
+        /// The read-aloud repeat preference (REQ-RA-6); optional
+        /// for the same reason.
+        public var repeatChapter: Bool?
     }
 
     private func syncBookmarksToiCloud() {
@@ -1290,7 +1308,8 @@ public final class PersonalData: ObservableObject {
             parallelSyncVersionID: parallelSyncVersionID,
             parallelSeparateVersionID: parallelSeparateVersionID,
             panelTab: panelTab,
-            panelHeightPercent: panelHeightPercent)
+            panelHeightPercent: panelHeightPercent,
+            repeatChapter: repeatChapter)
         try? iCloudSync.shared.save(settings, as: .settings)
     }
 
@@ -1400,7 +1419,8 @@ public final class PersonalData: ObservableObject {
             parallelSyncVersionID: parallelSyncVersionID,
             parallelSeparateVersionID: parallelSeparateVersionID,
             panelTab: panelTab,
-            panelHeightPercent: panelHeightPercent)
+            panelHeightPercent: panelHeightPercent,
+            repeatChapter: repeatChapter)
         try encoder.encode(settings)
             .write(to: folder.appendingPathComponent("settings.json"))
         return folder
@@ -1474,6 +1494,7 @@ public final class PersonalData: ObservableObject {
                 verseByVerse = s.verseByVerse
                 showStrongs = s.showStrongs
                 if let sr = s.showRedLetters { showRedLetters = sr }
+                if let rc = s.repeatChapter { repeatChapter = rc }
                 if let ids = s.compareVersionIDs { compareVersionIDs = ids }
                 if let cid = s.commentaryModuleID, !cid.isEmpty {
                     commentaryModuleID = cid
