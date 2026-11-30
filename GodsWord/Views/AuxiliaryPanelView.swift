@@ -1965,6 +1965,7 @@ struct CommentaryModulePicker: View {
     @State private var commentaries: [CommentaryModule] = []
     @State private var showingDownload = false
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -2028,6 +2029,11 @@ struct CommentaryModulePicker: View {
         }
         .navigationTitle("Commentary")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear { commentaries = CommentaryModule.allInstalled(in: store) }
         .sheet(isPresented: $showingDownload, onDismiss: {
             commentaries = CommentaryModule.allInstalled(in: store)
@@ -2105,6 +2111,7 @@ struct StrongsFallbackPicker: View {
     @Environment(\.moduleStore) private var store
     @State private var versions: [BibleVersion] = []
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -2151,6 +2158,11 @@ struct StrongsFallbackPicker: View {
         }
         .navigationTitle("Strong's fallback version")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear {
             versions = BibleVersion.allInstalled(in: store)
                 .filter { $0.supportsStrongs }
@@ -2169,6 +2181,7 @@ struct DictionarySettingsView: View {
     @State private var dictionaries: [InstalledModule] = []
     @State private var showingDownload = false
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             choiceSection(
@@ -2191,6 +2204,11 @@ struct DictionarySettingsView: View {
         }
         .navigationTitle("Dictionary")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear(perform: reload)
         .sheet(isPresented: $showingDownload, onDismiss: reload) {
             DictionaryRepositoryView()

@@ -536,6 +536,7 @@ struct CurrentVersionPicker: View {
     @State private var importTarget: BibleSource?
     @State private var importError: String?
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
@@ -572,6 +573,11 @@ struct CurrentVersionPicker: View {
         }
         .navigationTitle("Current Version")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear(perform: refresh)
         .sheet(isPresented: $showingDownload, onDismiss: refresh) {
             RepositoryView()
@@ -745,6 +751,7 @@ struct PanelModePicker: View {
         AuxiliaryPanelView.PanelTab(rawValue: personalData.panelTab) ?? .notes
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -770,6 +777,11 @@ struct PanelModePicker: View {
         }
         .navigationTitle("Current Mode")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
     }
 }
 
@@ -789,6 +801,7 @@ struct PanelHeightSettingsView: View {
         )
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -811,6 +824,11 @@ struct PanelHeightSettingsView: View {
         }
         .navigationTitle("Panel Height")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
     }
 }
 
@@ -831,6 +849,7 @@ struct ParallelSettingsView: View {
     @Environment(\.moduleStore) private var store
     @State private var versions: [BibleVersion] = []
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -857,6 +876,11 @@ struct ParallelSettingsView: View {
         }
         .navigationTitle("Parallel")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear {
             versions = BibleVersion.allInstalled(in: store)
         }
@@ -919,6 +943,28 @@ struct ParallelSettingsView: View {
 
 /// Read-aloud settings (REQ-RA-6), reached from the Bible
 /// section's "Read aloud" row.
+/// The identifier of the voice actually in use for a
+/// language (REQ-RA-8): the remembered pick when there is
+/// one, otherwise the voice the language's gender
+/// preference resolves to at the best installed quality.
+private func effectiveVoiceID(primary: String,
+                              style: VoiceStyle) -> String? {
+    if !style.voiceID.isEmpty { return style.voiceID }
+    let candidates = AVSpeechSynthesisVoice.speechVoices().map { voice in
+        SpeechText.VoiceCandidate(
+            identifier: voice.identifier,
+            language: voice.language,
+            gender: voice.gender == .male ? .male
+                : voice.gender == .female ? .female : .unspecified,
+            quality: voice.quality.rawValue)
+    }
+    return SpeechText.pickVoice(
+        for: primary, from: candidates,
+        gender: SpeechText.GenderPreference(
+            rawValue: style.gender) ?? .automatic,
+        pickedIdentifier: nil)?.identifier
+}
+
 struct ReadAloudSettingsView: View {
     /// The live reading; only its version's language settings
     /// are shown (REQ-RA-7). Nil when Settings stands alone,
@@ -926,6 +972,12 @@ struct ReadAloudSettingsView: View {
     let history: ReadingHistory?
 
     @EnvironmentObject private var personalData: PersonalData
+
+    @Environment(\.dismiss) private var dismiss
+
+    /// Plays the style sample (REQ-RA-9); separate from
+    /// the reader's own speech service.
+    @State private var sampleSpeech = SpeechService()
 
     var body: some View {
         List {
@@ -971,12 +1023,62 @@ struct ReadAloudSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    if SpeechService.isSupported(
+                        language: history.version.language) {
+                        Button {
+                            toggleSample(history)
+                        } label: {
+                            Label(sampleSpeech.state == .idle
+                                    ? "Play Sample · John 3:16-17"
+                                    : "Stop Sample",
+                                  systemImage: sampleSpeech.state == .idle
+                                    ? "play.circle" : "stop.circle")
+                        }
+                    }
                 } header: {
                     Text("Voice style · \(languageName(primary))")
                 }
             }
         }
         .navigationTitle("Read aloud")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+        .onDisappear { sampleSpeech.stop() }
+    }
+
+    /// Play or stop the style sample (REQ-RA-9): John
+    /// 3:16-17 in the current version's own text, spoken
+    /// with the language's style as it stands on this page.
+    private func toggleSample(_ history: ReadingHistory) {
+        if sampleSpeech.state != .idle {
+            sampleSpeech.stop()
+            return
+        }
+        Task {
+            guard let chapter = try? await history.version
+                    .loadChapter(testament: 2, book: 4,
+                                 chapter: 3) else { return }
+            let verses = chapter.filter {
+                $0.verse == 16 || $0.verse == 17
+            }
+            guard !verses.isEmpty else { return }
+            let style = personalData.voiceStyle(
+                forPrimaryLanguage: SpeechText.primaryLanguage(
+                    history.version.language))
+            sampleSpeech.speak(verses: verses,
+                               startingVerse: 16,
+                               language: history.version.language,
+                               repeatChapter: false,
+                               gender: SpeechText.GenderPreference(
+                                   rawValue: style.gender) ?? .automatic,
+                               pickedVoiceID: style.voiceID.isEmpty
+                                   ? nil : style.voiceID,
+                               speedPercent: style.speedPercent,
+                               pauseSeconds: style.pauseSeconds)
+        }
     }
 
     /// A binding to one language's remembered voice style:
@@ -992,26 +1094,24 @@ struct ReadAloudSettingsView: View {
         Locale.current.localizedString(forLanguageCode: primary) ?? primary
     }
 
-    /// The Voice row's value: the picked voice's name, or
-    /// Automatic with the gender it follows (REQ-RA-8).
+    /// The Voice row's value: the name of the voice actually
+    /// in use for the language (REQ-RA-8).
     private func voiceSummary(_ primary: String) -> String {
         let style = personalData.voiceStyle(forPrimaryLanguage: primary)
-        if !style.voiceID.isEmpty,
-           let voice = AVSpeechSynthesisVoice(identifier: style.voiceID) {
+        if let id = effectiveVoiceID(primary: primary, style: style),
+           let voice = AVSpeechSynthesisVoice(identifier: id) {
             return voice.name
         }
-        switch style.gender {
-        case "male": return "Automatic (Male)"
-        case "female": return "Automatic (Female)"
-        default: return "Automatic"
-        }
+        return "None"
     }
 }
 
-/// The voices installed for one language (REQ-RA-8): picking
-/// one remembers it as that language's voice; Automatic
-/// follows the language's gender preference at the best
-/// installed quality.
+/// The voices installed for one language (REQ-RA-8): the
+/// checkmark sits on the voice actually in use — the
+/// remembered pick, or the voice the language's gender
+/// preference resolves to. There is no Automatic row:
+/// "not picked yet" and "picked by default" are the same
+/// voice, so it is simply ticked.
 struct VoicePickerView: View {
     /// The primary language code the pick belongs to.
     let primary: String
@@ -1029,24 +1129,20 @@ struct VoicePickerView: View {
             }
     }
 
-    private var pickedID: String {
-        personalData.voiceStyle(forPrimaryLanguage: primary).voiceID
+    /// The voice actually in use for this language — the
+    /// checkmark sits on it (REQ-RA-8).
+    private var effectiveID: String? {
+        effectiveVoiceID(
+            primary: primary,
+            style: personalData.voiceStyle(forPrimaryLanguage: primary))
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
-            Button {
-                pick("")
-            } label: {
-                HStack {
-                    Text("Automatic")
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    if pickedID.isEmpty {
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(Color.accentColor)
-                    }
-                }
+            if voices.isEmpty {
+                Text("No voices installed for this language")
+                    .foregroundStyle(.secondary)
             }
             ForEach(voices, id: \.identifier) { voice in
                 Button {
@@ -1061,7 +1157,7 @@ struct VoicePickerView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if pickedID == voice.identifier {
+                        if effectiveID == voice.identifier {
                             Image(systemName: "checkmark")
                                 .foregroundStyle(Color.accentColor)
                         }
@@ -1070,15 +1166,23 @@ struct VoicePickerView: View {
             }
         }
         .navigationTitle("Voice · \(languageName)")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
     }
 
     private var languageName: String {
         Locale.current.localizedString(forLanguageCode: primary) ?? primary
     }
 
+    /// Tapping a voice picks it for this language; tapping
+    /// the picked voice again clears the pick, back to the
+    /// voice the gender preference resolves to (REQ-RA-8).
     private func pick(_ identifier: String) {
         var style = personalData.voiceStyle(forPrimaryLanguage: primary)
-        style.voiceID = identifier
+        style.voiceID = style.voiceID == identifier ? "" : identifier
         personalData.setVoiceStyle(style, forPrimaryLanguage: primary)
     }
 

@@ -274,8 +274,10 @@ Multiple (KJV Gen 1:1-2):
   order, times, and source with them.)
 - **REQ-NT-23:** In addition to its flag (REQ-NT-5), a
   verse-level note underlines the text of every verse in its
-  scope (REQ-NT-22) with a thick dotted underline in the
-  flag's blue. The underline covers the verse text only — never the
+  scope (REQ-NT-22) with a dotted underline in the flag's
+  blue. (SwiftUI's line style has patterns but no
+  thickness; a thick style is dropped by Text entirely,
+  which is how the first build lost the underline.) The underline covers the verse text only — never the
   verse number or the flags — in both the plain and the
   Strong's renderings. Chapter and book notes get no
   underline.
@@ -624,6 +626,13 @@ Multiple (KJV Gen 1:1-2):
   a space before closing punctuation (`,` `.` `)` `]` or a
   closing quote) never prints. Latin word spacing is otherwise
   untouched — on KJV text the sanitizer changes nothing.
+- **REQ-RS-7:** Every page of the Settings stack — the root
+  and every page pushed from it, at any depth (Languages,
+  Current version, Sources, Read aloud and its Voice
+  picker, Licenses, …) — carries a Done button in its
+  top-right toolbar, like the root's. Done at any depth
+  dismisses Settings entirely and returns to the reading
+  view; Back still steps back one level.
 
 ---
 
@@ -1487,10 +1496,25 @@ Multiple (KJV Gen 1:1-2):
 - **REQ-RA-8:** A Voice row on the same page opens a picker
   listing the voices installed on the device for the
   current version's language, each with its gender and
-  quality tier (Premium, Enhanced or Standard). Automatic
-  follows REQ-RA-7's gender at the best installed quality;
-  a picked voice wins over the gender control and is
-  remembered as part of that language's style. A pick or a
-  gender with no matching installed voice falls back to
-  the best voice for the language; nothing is ever read in
-  a fallback language (REQ-RA-1).
+  quality tier (Premium, Enhanced or Standard). There is
+  no Automatic row: the checkmark sits on the voice
+  actually in use — the remembered pick, or the voice
+  REQ-RA-7's gender resolves to at the best installed
+  quality — and the Voice row shows that voice's name.
+  Tapping a voice picks it (it wins over the gender
+  control and is remembered as part of that language's
+  style); tapping the picked voice again clears the pick,
+  back to the gender's voice. A pick or a gender with no
+  matching installed voice falls back to the best voice
+  for the language; nothing is ever read in a fallback
+  language (REQ-RA-1).
+- **REQ-RA-9:** The Voice style section ends with a Sample
+  button: "Play Sample · John 3:16-17" reads those two
+  verses in the current version's own text with the
+  language's style as it stands on the page (the resolved
+  voice, the speed, the pause between the verses), so a
+  style can be heard before it is used for a chapter.
+  While the sample plays the button reads "Stop Sample";
+  leaving the page stops it. The button appears only
+  when iOS has a voice for the version's language
+  (REQ-RA-1).
