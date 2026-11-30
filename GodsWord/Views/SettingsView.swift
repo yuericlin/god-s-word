@@ -919,6 +919,28 @@ struct ParallelSettingsView: View {
 
 /// Read-aloud settings (REQ-RA-6), reached from the Bible
 /// section's "Read aloud" row.
+/// The identifier of the voice actually in use for a
+/// language (REQ-RA-8): the remembered pick when there is
+/// one, otherwise the voice the language's gender
+/// preference resolves to at the best installed quality.
+private func effectiveVoiceID(primary: String,
+                              style: VoiceStyle) -> String? {
+    if !style.voiceID.isEmpty { return style.voiceID }
+    let candidates = AVSpeechSynthesisVoice.speechVoices().map { voice in
+        SpeechText.VoiceCandidate(
+            identifier: voice.identifier,
+            language: voice.language,
+            gender: voice.gender == .male ? .male
+                : voice.gender == .female ? .female : .unspecified,
+            quality: voice.quality.rawValue)
+    }
+    return SpeechText.pickVoice(
+        for: primary, from: candidates,
+        gender: SpeechText.GenderPreference(
+            rawValue: style.gender) ?? .automatic,
+        pickedIdentifier: nil)?.identifier
+}
+
 struct ReadAloudSettingsView: View {
     /// The live reading; only its version's language settings
     /// are shown (REQ-RA-7). Nil when Settings stands alone,
@@ -992,26 +1014,24 @@ struct ReadAloudSettingsView: View {
         Locale.current.localizedString(forLanguageCode: primary) ?? primary
     }
 
-    /// The Voice row's value: the picked voice's name, or
-    /// Automatic with the gender it follows (REQ-RA-8).
+    /// The Voice row's value: the name of the voice actually
+    /// in use for the language (REQ-RA-8).
     private func voiceSummary(_ primary: String) -> String {
         let style = personalData.voiceStyle(forPrimaryLanguage: primary)
-        if !style.voiceID.isEmpty,
-           let voice = AVSpeechSynthesisVoice(identifier: style.voiceID) {
+        if let id = effectiveVoiceID(primary: primary, style: style),
+           let voice = AVSpeechSynthesisVoice(identifier: id) {
             return voice.name
         }
-        switch style.gender {
-        case "male": return "Automatic (Male)"
-        case "female": return "Automatic (Female)"
-        default: return "Automatic"
-        }
+        return "None"
     }
 }
 
-/// The voices installed for one language (REQ-RA-8): picking
-/// one remembers it as that language's voice; Automatic
-/// follows the language's gender preference at the best
-/// installed quality.
+/// The voices installed for one language (REQ-RA-8): the
+/// checkmark sits on the voice actually in use — the
+/// remembered pick, or the voice the language's gender
+/// preference resolves to. There is no Automatic row:
+/// "not picked yet" and "picked by default" are the same
+/// voice, so it is simply ticked.
 struct VoicePickerView: View {
     /// The primary language code the pick belongs to.
     let primary: String
@@ -1029,24 +1049,19 @@ struct VoicePickerView: View {
             }
     }
 
-    private var pickedID: String {
-        personalData.voiceStyle(forPrimaryLanguage: primary).voiceID
+    /// The voice actually in use for this language — the
+    /// checkmark sits on it (REQ-RA-8).
+    private var effectiveID: String? {
+        effectiveVoiceID(
+            primary: primary,
+            style: personalData.voiceStyle(forPrimaryLanguage: primary))
     }
 
     var body: some View {
         List {
-            Button {
-                pick("")
-            } label: {
-                HStack {
-                    Text("Automatic")
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    if pickedID.isEmpty {
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(Color.accentColor)
-                    }
-                }
+            if voices.isEmpty {
+                Text("No voices installed for this language")
+                    .foregroundStyle(.secondary)
             }
             ForEach(voices, id: \.identifier) { voice in
                 Button {
@@ -1061,7 +1076,7 @@ struct VoicePickerView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if pickedID == voice.identifier {
+                        if effectiveID == voice.identifier {
                             Image(systemName: "checkmark")
                                 .foregroundStyle(Color.accentColor)
                         }
@@ -1076,9 +1091,12 @@ struct VoicePickerView: View {
         Locale.current.localizedString(forLanguageCode: primary) ?? primary
     }
 
+    /// Tapping a voice picks it for this language; tapping
+    /// the picked voice again clears the pick, back to the
+    /// voice the gender preference resolves to (REQ-RA-8).
     private func pick(_ identifier: String) {
         var style = personalData.voiceStyle(forPrimaryLanguage: primary)
-        style.voiceID = identifier
+        style.voiceID = style.voiceID == identifier ? "" : identifier
         personalData.setVoiceStyle(style, forPrimaryLanguage: primary)
     }
 

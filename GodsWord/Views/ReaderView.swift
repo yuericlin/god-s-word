@@ -979,7 +979,7 @@ struct ReaderView: View {
         }
     }
 
-    /// Thick dotted underline in the flag's blue under the
+    /// Dotted underline in the flag's blue under the
     /// text of a verse a verse-level note covers (REQ-NT-23), in addition
     /// to the flag itself. Only the text is underlined — never
     /// the verse number or the flags. Runs after every other
@@ -992,8 +992,13 @@ struct ReaderView: View {
         guard prefix < attr.characters.count else { return }
         let r = attr.index(attr.startIndex, offsetByCharacters: prefix)
             ..< attr.endIndex
-        attr[r].underlineStyle = [.thick, .patternDot]
-        attr[r].underlineColor = .blue
+        // The SwiftUI line style, set natively: the earlier
+        // build set an NSUnderlineStyle [.thick, .patternDot],
+        // whose thickness Text.LineStyle cannot represent —
+        // the conversion fails and SwiftUI Text drops the
+        // underline entirely (the Nov 30 regression).
+        attr[r].underlineStyle = Text.LineStyle(pattern: .dot,
+                                                color: .blue)
     }
 
     // MARK: - Verse picker (invisible links; rendering unchanged)
