@@ -175,7 +175,24 @@ public enum RedLetterDerivation {
     /// the speech — the saying it carries is, and the nested
     /// quotation paints in its place (the Jews quoting Jesus's
     /// command in John 5:12; sayings the fractions place too
-    /// coarsely to score, John 16:18 and 8:22). The painted set
+    /// coarsely to score, John 16:18 and 8:22). One rejection
+    /// remains after that: an accepted segment carrying
+    /// accepted quotations, whose own words outside those
+    /// quotations the source attributes almost nothing of
+    /// (under a twentieth), is a carrier — a narrator's frame
+    /// that exists only to hold the sayings inside it — and
+    /// does not paint when it has a real head or tail (two
+    /// characters or more) outside them (the disciples' frame
+    /// in John 16:17, where the demote above cannot fire in
+    /// English: the frame's opening words fill the same
+    /// fraction of the verse as the source's own, so the
+    /// speech does not begin measurably inside the saying).
+    /// A frame that differs from its quotation only by the
+    /// opening mark — head and tail both shorter than two
+    /// characters — is the speech itself, not a carrier
+    /// (Jesus quoting the commandments, Matthew 19:18 and
+    /// 22:37); a frame whose own words the source does
+    /// attribute paints whole (Luke 4:4). The painted set
     /// is every accepted segment's range minus the ranges of
     /// confidently rejected segments nested in it (the source
     /// attributes less than a quarter of such a segment — a
@@ -247,6 +264,26 @@ public enum RedLetterDerivation {
                    frameShare > 0, frameShare < 0.6 {
                     accepted[i] = false
                     accepted[j] = true
+                }
+            }
+        }
+        // Carrier rejection (see the doc above): an accepted
+        // frame whose own words outside the quotations it
+        // carries the source attributes almost nothing of does
+        // not paint when it has a real head or tail outside
+        // them — the sayings it carries paint without it.
+        if !kfrac.isEmpty {
+            for i in segs.indices where accepted[i] == true {
+                let nested = segs.indices.filter { $0 != i && strictlyInside($0, i) }
+                guard !nested.isEmpty,
+                      nested.contains(where: { accepted[$0] == true })
+                else { continue }
+                var exclusive = [segs[i]]
+                for j in nested { exclusive = exclusive.flatMap { subtract($0, segs[j]) } }
+                let head = (nested.map { segs[$0].start }.min() ?? segs[i].start) - segs[i].start
+                let tail = segs[i].end - (nested.map { segs[$0].end }.max() ?? segs[i].end)
+                if share(of: exclusive) < 0.05, head >= 2 || tail >= 2 {
+                    accepted[i] = false
                 }
             }
         }

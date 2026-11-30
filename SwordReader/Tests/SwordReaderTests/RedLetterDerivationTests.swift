@@ -278,6 +278,21 @@ final class RedLetterDerivationTests: XCTestCase {
         XCTAssertEqual(out[1]?.map { [$0.start, $0.end] }, [[8, 22]])
     }
 
+    func testBracketQuotedSayingPaintsJohnSeven() {
+        // ChiUns John 7:36: the Jews quote Jesus's saying
+        // 『你们要找我，却找不着；我所在的地方，你们不能到』
+        // and puzzle over it. The source tags the saying's
+        // content, and only the saying paints — the puzzling
+        // around it is theirs. (The pre-regeneration table
+        // painted the whole verse.)
+        let text = "他说：『你们要找我，却找不着；我所在的地方，你们不能到』，这话是甚么意思呢？」"
+        let out = RedLetterDerivation.deriveChapter(
+            target: [(verse: 1, text: text)],
+            truth: [1: truth([(37, 110)], length: 112)],
+            startsInside: [:], mode: .brackets)
+        XCTAssertEqual(out[1]?.map { [$0.start, $0.end] }, [[3, 28]])
+    }
+
     func testBracketCarryOverFrameVetoed() {
         // ChiUns Acts 22:10: Paul's narration carries over from
         // the verses before (the parity seed), holding his own
@@ -303,6 +318,55 @@ final class RedLetterDerivationTests: XCTestCase {
             truth: [1: truth([(0, 102)], length: 135)],
             startsInside: [1: true], mode: .brackets)
         XCTAssertEqual(out[1]?.map { [$0.start, $0.end] }, [[0, 42]])
+    }
+
+    // MARK: Carrier rule (REQ-RL-6, Nov 29, 2026)
+
+    func testToggleCarrierFrameRejected() {
+        // John 16:17's geometry in a toggle version: the
+        // disciples quote two sayings of Jesus inside one
+        // "…" frame. The source tags only the sayings, at
+        // fractions the frame's own opening words happen to
+        // fill in this text too, so the demote cannot fire
+        // and the frame passes its flat test — but almost
+        // none of the frame's own words outside the sayings
+        // are the source's speech: the frame is a carrier,
+        // and the sayings paint alone.
+        let text = "Then some of the students said among themselves, \"What is this that he says to us, 'A little while, and you will not see me; and again a little while, and you will see me'; and, 'because I go to the Father'?\""
+        let out = RedLetterDerivation.deriveChapter(
+            target: [(verse: 1, text: text)],
+            truth: [1: truth([(86, 174), (181, 209)], length: 211)],
+            startsInside: [:], mode: .toggleQuotes)
+        XCTAssertEqual(out[1]?.map { [$0.start, $0.end] }, [[83, 171], [178, 206]])
+    }
+
+    func testToggleCoterminousFrameKept() {
+        // Matthew 22:37's shape: the answer is a quotation
+        // that begins one character inside the speech and
+        // ends with it — the frame differs from the saying
+        // only by the opening mark. None of the frame's own
+        // words are the source's, yet the frame is the speech
+        // itself, not a carrier: head and tail are both
+        // under two characters, so it paints whole.
+        let text = "He said unto him, \"'Thou shalt love the Lord thy God with all thy heart, and with all thy soul, and with all thy mind.'\""
+        let out = RedLetterDerivation.deriveChapter(
+            target: [(verse: 1, text: text)],
+            truth: [1: truth([(24, 140)], length: 140)],
+            startsInside: [:], mode: .toggleQuotes)
+        XCTAssertEqual(out[1]?.map { [$0.start, $0.end] }, [[18, 120]])
+    }
+
+    func testToggleSpeechQuotingScriptureKept() {
+        // Luke 4:4's shape in a toggle version: Jesus answers
+        // in his own words and quotes Scripture inside them.
+        // The source attributes his own words too, so the
+        // frame's exclusive share is high and it paints whole.
+        let text = "Jesus answered him, saying, \"It is written, 'Man shall not live by bread alone, but by every word of God.'\""
+        let out = RedLetterDerivation.deriveChapter(
+            target: [(verse: 1, text: text)],
+            truth: [1: truth([(30, 120)], length: 120)],
+            startsInside: [:], mode: .toggleQuotes)
+        XCTAssertEqual(out[1]?.map { [$0.start, $0.end] }, [[28, 107]])
     }
 
     func testOneCharacterVersePaintsNothing() {

@@ -1339,7 +1339,23 @@ Multiple (KJV Gen 1:1-2):
   segment as a whole, is not the speech: the nested
   quotation paints in its place (John 5:12; John 16:18 and
   8:22, whose sayings the fractions place too coarsely to
-  score). An accepted
+  score). An accepted segment carrying one or more accepted
+  quotations still does not paint when the source attributes
+  less than a twentieth of its own words outside those
+  quotations, and it has a real head or tail — two
+  characters or more — outside them: the segment is a
+  carrier, a narrator's frame that exists only to hold the
+  sayings inside it, and the sayings paint without it. The
+  demote above cannot catch this frame in English: in
+  John 16:17 the disciples' opening words fill the same
+  fraction of their verse as the source's own speech, so
+  the speech does not begin measurably inside the saying.
+  A segment that differs from its quotation only by the
+  opening mark — head and tail both under two characters —
+  is the speech itself, not a carrier (Jesus quoting the
+  commandments, Matthew 19:18 and 22:37), and a segment
+  whose own words the source does attribute paints whole
+  (Luke 4:4). An accepted
   segment paints its range minus any nested segment the
   source attributes less than a quarter of (a quotation the
   speech makes but the source does not tag). An apostrophe
