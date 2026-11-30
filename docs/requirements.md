@@ -1473,21 +1473,24 @@ Multiple (KJV Gen 1:1-2):
   looping until playback is stopped or the reading is
   interrupted (REQ-RA-5). The value is read when a reading
   starts; changing it mid-reading applies to the next one.
-- **REQ-RA-7:** The Read aloud page also carries a Voice
-  style section: a Voice gender control (Default, Female or
-  Male; default Male), a Speed slider (50–150% of the iOS
-  default rate; default 78%) and a Pause between verses
-  slider (0–2 seconds; default 0.8s). A reading's voice,
-  rate and pause are captured when the reading starts;
-  changing any of them mid-reading applies to the next
-  reading (the REQ-RA-6 rule).
+- **REQ-RA-7:** The Read aloud page shows the voice style
+  for the current version's language only: a Voice gender
+  control (Default, Female or Male), a Speed slider
+  (50–150% of the iOS default rate) and a Pause between
+  verses slider (0–2 seconds). Every language keeps its
+  own style — the style of each language of a version the
+  user has read is remembered — and a language with no
+  remembered style starts from the defaults (Male, 78%,
+  0.8s). A reading uses its own version's language style,
+  captured when the reading starts; changing it mid-reading
+  applies to the next reading (the REQ-RA-6 rule).
 - **REQ-RA-8:** A Voice row on the same page opens a picker
   listing the voices installed on the device for the
   current version's language, each with its gender and
   quality tier (Premium, Enhanced or Standard). Automatic
   follows REQ-RA-7's gender at the best installed quality;
   a picked voice wins over the gender control and is
-  remembered per language. A pick or a gender with no
-  matching installed voice falls back to the best voice
-  for the language; nothing is ever read in a fallback
-  language (REQ-RA-1).
+  remembered as part of that language's style. A pick or a
+  gender with no matching installed voice falls back to
+  the best voice for the language; nothing is ever read in
+  a fallback language (REQ-RA-1).

@@ -920,9 +920,9 @@ struct ParallelSettingsView: View {
 /// Read-aloud settings (REQ-RA-6), reached from the Bible
 /// section's "Read aloud" row.
 struct ReadAloudSettingsView: View {
-    /// The live reading, whose version's language the voice
-    /// picker serves (REQ-RA-8); nil when Settings stands
-    /// alone, in which case the picker row is not shown.
+    /// The live reading; only its version's language settings
+    /// are shown (REQ-RA-7). Nil when Settings stands alone,
+    /// in which case only the repeat toggle appears.
     let history: ReadingHistory?
 
     @EnvironmentObject private var personalData: PersonalData
@@ -931,62 +931,76 @@ struct ReadAloudSettingsView: View {
         List {
             Toggle("Repeat after chapter ends",
                    isOn: $personalData.repeatChapter)
-            Section {
-                Picker("Voice gender", selection: $personalData.voiceGender) {
-                    Text("Default").tag("automatic")
-                    Text("Female").tag("female")
-                    Text("Male").tag("male")
-                }
-                .pickerStyle(.segmented)
-                HStack {
-                    Text("Speed")
-                    Slider(value: $personalData.speechSpeedPercent,
-                           in: 50...150, step: 1)
-                    Text("\(Int(personalData.speechSpeedPercent))%")
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                HStack {
-                    Text("Pause between verses")
-                    Slider(value: $personalData.versePauseSeconds,
-                           in: 0...2, step: 0.1)
-                    Text(personalData.versePauseSeconds == 0
-                         ? "None"
-                         : String(format: "%.1fs",
-                                  personalData.versePauseSeconds))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-            } header: {
-                Text("Voice style")
-            }
             if let history {
+                let primary = SpeechText.primaryLanguage(
+                    history.version.language)
+                let style = styleBinding(primary)
                 Section {
+                    Picker("Voice gender", selection: style.gender) {
+                        Text("Default").tag("automatic")
+                        Text("Female").tag("female")
+                        Text("Male").tag("male")
+                    }
+                    .pickerStyle(.segmented)
+                    HStack {
+                        Text("Speed")
+                        Slider(value: style.speedPercent,
+                               in: 50...150, step: 1)
+                        Text("\(Int(style.wrappedValue.speedPercent))%")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    HStack {
+                        Text("Pause between verses")
+                        Slider(value: style.pauseSeconds,
+                               in: 0...2, step: 0.1)
+                        Text(style.wrappedValue.pauseSeconds == 0
+                             ? "None"
+                             : String(format: "%.1fs",
+                                      style.wrappedValue.pauseSeconds))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                     NavigationLink {
-                        VoicePickerView(language: history.version.language)
+                        VoicePickerView(primary: primary)
                     } label: {
                         HStack {
                             Text("Voice")
                             Spacer()
-                            Text(voiceSummary(for: history.version.language))
+                            Text(voiceSummary(primary))
                                 .foregroundStyle(.secondary)
                         }
                     }
+                } header: {
+                    Text("Voice style · \(languageName(primary))")
                 }
             }
         }
         .navigationTitle("Read aloud")
     }
 
+    /// A binding to one language's remembered voice style:
+    /// reads show the defaults until the language has a
+    /// style of its own; writes remember it (REQ-RA-7).
+    private func styleBinding(_ primary: String) -> Binding<VoiceStyle> {
+        Binding(
+            get: { personalData.voiceStyle(forPrimaryLanguage: primary) },
+            set: { personalData.setVoiceStyle($0, forPrimaryLanguage: primary) })
+    }
+
+    private func languageName(_ primary: String) -> String {
+        Locale.current.localizedString(forLanguageCode: primary) ?? primary
+    }
+
     /// The Voice row's value: the picked voice's name, or
     /// Automatic with the gender it follows (REQ-RA-8).
-    private func voiceSummary(for language: String) -> String {
-        let primary = SpeechText.primaryLanguage(language)
-        if let id = personalData.voiceChoices[primary],
-           let voice = AVSpeechSynthesisVoice(identifier: id) {
+    private func voiceSummary(_ primary: String) -> String {
+        let style = personalData.voiceStyle(forPrimaryLanguage: primary)
+        if !style.voiceID.isEmpty,
+           let voice = AVSpeechSynthesisVoice(identifier: style.voiceID) {
             return voice.name
         }
-        switch personalData.voiceGender {
+        switch style.gender {
         case "male": return "Automatic (Male)"
         case "female": return "Automatic (Female)"
         default: return "Automatic"
@@ -995,14 +1009,14 @@ struct ReadAloudSettingsView: View {
 }
 
 /// The voices installed for one language (REQ-RA-8): picking
-/// one remembers it for that language; Automatic follows the
-/// gender preference at the best installed quality.
+/// one remembers it as that language's voice; Automatic
+/// follows the language's gender preference at the best
+/// installed quality.
 struct VoicePickerView: View {
-    let language: String
+    /// The primary language code the pick belongs to.
+    let primary: String
 
     @EnvironmentObject private var personalData: PersonalData
-
-    private var primary: String { SpeechText.primaryLanguage(language) }
 
     private var voices: [AVSpeechSynthesisVoice] {
         AVSpeechSynthesisVoice.speechVoices()
@@ -1015,16 +1029,20 @@ struct VoicePickerView: View {
             }
     }
 
+    private var pickedID: String {
+        personalData.voiceStyle(forPrimaryLanguage: primary).voiceID
+    }
+
     var body: some View {
         List {
             Button {
-                personalData.voiceChoices[primary] = nil
+                pick("")
             } label: {
                 HStack {
                     Text("Automatic")
                         .foregroundStyle(.primary)
                     Spacer()
-                    if personalData.voiceChoices[primary] == nil {
+                    if pickedID.isEmpty {
                         Image(systemName: "checkmark")
                             .foregroundStyle(Color.accentColor)
                     }
@@ -1032,7 +1050,7 @@ struct VoicePickerView: View {
             }
             ForEach(voices, id: \.identifier) { voice in
                 Button {
-                    personalData.voiceChoices[primary] = voice.identifier
+                    pick(voice.identifier)
                 } label: {
                     HStack {
                         VStack(alignment: .leading) {
@@ -1043,7 +1061,7 @@ struct VoicePickerView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if personalData.voiceChoices[primary] == voice.identifier {
+                        if pickedID == voice.identifier {
                             Image(systemName: "checkmark")
                                 .foregroundStyle(Color.accentColor)
                         }
@@ -1051,11 +1069,17 @@ struct VoicePickerView: View {
                 }
             }
         }
-        .navigationTitle("Voice \(languageName)")
+        .navigationTitle("Voice · \(languageName)")
     }
 
     private var languageName: String {
         Locale.current.localizedString(forLanguageCode: primary) ?? primary
+    }
+
+    private func pick(_ identifier: String) {
+        var style = personalData.voiceStyle(forPrimaryLanguage: primary)
+        style.voiceID = identifier
+        personalData.setVoiceStyle(style, forPrimaryLanguage: primary)
     }
 
     private func caption(for voice: AVSpeechSynthesisVoice) -> String {
