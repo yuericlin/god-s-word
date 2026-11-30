@@ -1,5 +1,6 @@
 // SettingsView.swift — reading preferences, Google Drive backup, about.
 
+import AVFoundation
 import SwiftUI
 import SwordReader
 import UniformTypeIdentifiers
@@ -88,7 +89,7 @@ struct SettingsView: View {
                         }
                     }
                     NavigationLink {
-                        ReadAloudSettingsView()
+                        ReadAloudSettingsView(history: history)
                     } label: {
                         Text("Read aloud")
                     }
@@ -919,13 +920,149 @@ struct ParallelSettingsView: View {
 /// Read-aloud settings (REQ-RA-6), reached from the Bible
 /// section's "Read aloud" row.
 struct ReadAloudSettingsView: View {
+    /// The live reading, whose version's language the voice
+    /// picker serves (REQ-RA-8); nil when Settings stands
+    /// alone, in which case the picker row is not shown.
+    let history: ReadingHistory?
+
     @EnvironmentObject private var personalData: PersonalData
 
     var body: some View {
         List {
             Toggle("Repeat after chapter ends",
                    isOn: $personalData.repeatChapter)
+            Section {
+                Picker("Voice gender", selection: $personalData.voiceGender) {
+                    Text("Default").tag("automatic")
+                    Text("Female").tag("female")
+                    Text("Male").tag("male")
+                }
+                .pickerStyle(.segmented)
+                HStack {
+                    Text("Speed")
+                    Slider(value: $personalData.speechSpeedPercent,
+                           in: 50...150, step: 1)
+                    Text("\(Int(personalData.speechSpeedPercent))%")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                HStack {
+                    Text("Pause between verses")
+                    Slider(value: $personalData.versePauseSeconds,
+                           in: 0...2, step: 0.1)
+                    Text(personalData.versePauseSeconds == 0
+                         ? "None"
+                         : String(format: "%.1fs",
+                                  personalData.versePauseSeconds))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            } header: {
+                Text("Voice style")
+            }
+            if let history {
+                Section {
+                    NavigationLink {
+                        VoicePickerView(language: history.version.language)
+                    } label: {
+                        HStack {
+                            Text("Voice")
+                            Spacer()
+                            Text(voiceSummary(for: history.version.language))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle("Read aloud")
+    }
+
+    /// The Voice row's value: the picked voice's name, or
+    /// Automatic with the gender it follows (REQ-RA-8).
+    private func voiceSummary(for language: String) -> String {
+        let primary = SpeechText.primaryLanguage(language)
+        if let id = personalData.voiceChoices[primary],
+           let voice = AVSpeechSynthesisVoice(identifier: id) {
+            return voice.name
+        }
+        switch personalData.voiceGender {
+        case "male": return "Automatic (Male)"
+        case "female": return "Automatic (Female)"
+        default: return "Automatic"
+        }
+    }
+}
+
+/// The voices installed for one language (REQ-RA-8): picking
+/// one remembers it for that language; Automatic follows the
+/// gender preference at the best installed quality.
+struct VoicePickerView: View {
+    let language: String
+
+    @EnvironmentObject private var personalData: PersonalData
+
+    private var primary: String { SpeechText.primaryLanguage(language) }
+
+    private var voices: [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { SpeechText.primaryLanguage($0.language) == primary }
+            .sorted {
+                if $0.quality != $1.quality {
+                    return $0.quality.rawValue > $1.quality.rawValue
+                }
+                return $0.name < $1.name
+            }
+    }
+
+    var body: some View {
+        List {
+            Button {
+                personalData.voiceChoices[primary] = nil
+            } label: {
+                HStack {
+                    Text("Automatic")
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    if personalData.voiceChoices[primary] == nil {
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+            }
+            ForEach(voices, id: \.identifier) { voice in
+                Button {
+                    personalData.voiceChoices[primary] = voice.identifier
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(voice.name)
+                                .foregroundStyle(.primary)
+                            Text(caption(for: voice))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if personalData.voiceChoices[primary] == voice.identifier {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Voice \(languageName)")
+    }
+
+    private var languageName: String {
+        Locale.current.localizedString(forLanguageCode: primary) ?? primary
+    }
+
+    private func caption(for voice: AVSpeechSynthesisVoice) -> String {
+        let gender = voice.gender == .male ? "Male"
+            : voice.gender == .female ? "Female" : ""
+        let quality = voice.quality == .premium ? "Premium"
+            : voice.quality == .enhanced ? "Enhanced" : "Standard"
+        return gender.isEmpty ? quality : "\(gender) · \(quality)"
     }
 }

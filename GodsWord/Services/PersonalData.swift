@@ -38,7 +38,7 @@ public struct NoteTimes: Codable, Sendable {
 /// the backup records which module IDs were installed so they can be
 /// re-downloaded from the repository on restore.
 public struct BackupPayload: Codable, Sendable {
-    public var version: Int = 16
+    public var version: Int = 17
     public var fontSize: Double
     public var verseByVerse: Bool
     public var showStrongs: Bool
@@ -48,6 +48,13 @@ public struct BackupPayload: Codable, Sendable {
     /// Read-aloud repeat preference (REQ-RA-6); payloads written
     /// before it existed decode to the default, false.
     public var repeatChapter: Bool
+    /// Read-aloud voice style (REQ-RA-7/RA-8); payloads written
+    /// before it existed decode to the defaults: male gender,
+    /// 78% speed, 0.8s pause, no per-language voice picks.
+    public var voiceGender: String
+    public var speechSpeedPercent: Double
+    public var versePauseSeconds: Double
+    public var voiceChoices: [String: String]
     public var positions: [String: ReadingPosition]  // moduleID -> position
     public var installedModuleIDs: [String]
     public var bookmarks: [Bookmark]
@@ -105,6 +112,8 @@ public struct BackupPayload: Codable, Sendable {
 
     public init(fontSize: Double, verseByVerse: Bool = false, showStrongs: Bool = false,
                 showRedLetters: Bool = true, repeatChapter: Bool = false,
+                voiceGender: String = "male", speechSpeedPercent: Double = 78,
+                versePauseSeconds: Double = 0.8, voiceChoices: [String: String] = [:],
                 positions: [String: ReadingPosition], installedModuleIDs: [String],
                 bookmarks: [Bookmark] = [], highlights: [Highlight] = [],
                 verseNotes: [String: String] = [:],
@@ -133,6 +142,10 @@ public struct BackupPayload: Codable, Sendable {
         self.showStrongs = showStrongs
         self.showRedLetters = showRedLetters
         self.repeatChapter = repeatChapter
+        self.voiceGender = voiceGender
+        self.speechSpeedPercent = speechSpeedPercent
+        self.versePauseSeconds = versePauseSeconds
+        self.voiceChoices = voiceChoices
         self.positions = positions
         self.installedModuleIDs = installedModuleIDs
         self.bookmarks = bookmarks
@@ -170,6 +183,10 @@ public struct BackupPayload: Codable, Sendable {
         showStrongs = try c.decodeIfPresent(Bool.self, forKey: .showStrongs) ?? false
         showRedLetters = try c.decodeIfPresent(Bool.self, forKey: .showRedLetters) ?? true
         repeatChapter = try c.decodeIfPresent(Bool.self, forKey: .repeatChapter) ?? false
+        voiceGender = try c.decodeIfPresent(String.self, forKey: .voiceGender) ?? "male"
+        speechSpeedPercent = try c.decodeIfPresent(Double.self, forKey: .speechSpeedPercent) ?? 78
+        versePauseSeconds = try c.decodeIfPresent(Double.self, forKey: .versePauseSeconds) ?? 0.8
+        voiceChoices = try c.decodeIfPresent([String: String].self, forKey: .voiceChoices) ?? [:]
         positions = try c.decode([String: ReadingPosition].self, forKey: .positions)
         installedModuleIDs = try c.decode([String].self, forKey: .installedModuleIDs)
         bookmarks = try c.decodeIfPresent([Bookmark].self, forKey: .bookmarks) ?? []
@@ -207,6 +224,10 @@ public final class PersonalData: ObservableObject {
     private let showStrongsKey = "gw.showStrongs.v1"
     private let showRedLettersKey = "gw.showRedLetters.v1"
     private let repeatChapterKey = "gw.repeatChapter.v1"
+    private let voiceGenderKey = "gw.voiceGender.v1"
+    private let speechSpeedPercentKey = "gw.speechSpeedPercent.v1"
+    private let versePauseSecondsKey = "gw.versePauseSeconds.v1"
+    private let voiceChoicesKey = "gw.voiceChoices.v1"
     private let historyLogKey = "gw.historyLog.v1"
     private let lastReadingKey = "gw.lastReading.v1"
     private let bookmarksKey = "gw.bookmarks.v1"
@@ -243,6 +264,15 @@ public final class PersonalData: ObservableObject {
         // turns red letters off.
         self.showRedLetters = defaults.object(forKey: showRedLettersKey) as? Bool ?? true
         self.repeatChapter = defaults.bool(forKey: repeatChapterKey)
+        self.voiceGender = defaults.string(forKey: voiceGenderKey) ?? "male"
+        self.speechSpeedPercent = defaults.object(forKey: speechSpeedPercentKey) as? Double ?? 78
+        self.versePauseSeconds = defaults.object(forKey: versePauseSecondsKey) as? Double ?? 0.8
+        if let data = defaults.data(forKey: voiceChoicesKey),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            self.voiceChoices = decoded
+        } else {
+            self.voiceChoices = [:]
+        }
         let log: [HistoryEntry]
         if let data = defaults.data(forKey: "gw.historyLog.v1"),
            let decoded = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
@@ -343,6 +373,35 @@ public final class PersonalData: ObservableObject {
     /// chapter over (REQ-RA-6); default false.
     @Published public var repeatChapter: Bool {
         didSet { defaults.set(repeatChapter, forKey: repeatChapterKey) }
+    }
+
+    /// Read-aloud voice gender (REQ-RA-7): a SpeechText
+    /// GenderPreference raw value ("automatic", "female" or
+    /// "male"); default "male".
+    @Published public var voiceGender: String {
+        didSet { defaults.set(voiceGender, forKey: voiceGenderKey) }
+    }
+
+    /// Read-aloud speed as a percentage of the iOS default
+    /// rate (REQ-RA-7); default 78.
+    @Published public var speechSpeedPercent: Double {
+        didSet { defaults.set(speechSpeedPercent, forKey: speechSpeedPercentKey) }
+    }
+
+    /// The pause between verses when reading aloud, in
+    /// seconds (REQ-RA-7); default 0.8.
+    @Published public var versePauseSeconds: Double {
+        didSet { defaults.set(versePauseSeconds, forKey: versePauseSecondsKey) }
+    }
+
+    /// The voice picked per language (REQ-RA-8): primary
+    /// language code -> speech voice identifier. Absent =
+    /// automatic (follow the gender preference).
+    @Published public var voiceChoices: [String: String] {
+        didSet {
+            defaults.set(try? JSONEncoder().encode(voiceChoices),
+                         forKey: voiceChoicesKey)
+        }
     }
 
     /// Full reading history, most recent first. Persisted in UserDefaults.
@@ -1040,6 +1099,10 @@ public final class PersonalData: ObservableObject {
                       showStrongs: showStrongs,
                       showRedLetters: showRedLetters,
                       repeatChapter: repeatChapter,
+                      voiceGender: voiceGender,
+                      speechSpeedPercent: speechSpeedPercent,
+                      versePauseSeconds: versePauseSeconds,
+                      voiceChoices: voiceChoices,
                       positions: positions,
                       installedModuleIDs: installedModuleIDs,
                       bookmarks: bookmarks,
@@ -1073,6 +1136,12 @@ public final class PersonalData: ObservableObject {
         showStrongs = payload.showStrongs
         showRedLetters = payload.showRedLetters
         repeatChapter = payload.repeatChapter
+        voiceGender = payload.voiceGender
+        speechSpeedPercent = payload.speechSpeedPercent
+        versePauseSeconds = payload.versePauseSeconds
+        if !payload.voiceChoices.isEmpty {
+            voiceChoices = payload.voiceChoices
+        }
         positions = payload.positions
         // Old backups predate bookmarks (decode yields []); don't let
         // those wipe the current ribbons.
@@ -1210,6 +1279,12 @@ public final class PersonalData: ObservableObject {
         /// The read-aloud repeat preference (REQ-RA-6); optional
         /// for the same reason.
         public var repeatChapter: Bool?
+        /// Read-aloud voice style (REQ-RA-7/RA-8); optional
+        /// for the same reason.
+        public var voiceGender: String?
+        public var speechSpeedPercent: Double?
+        public var versePauseSeconds: Double?
+        public var voiceChoices: [String: String]?
     }
 
     private func syncBookmarksToiCloud() {
@@ -1309,7 +1384,11 @@ public final class PersonalData: ObservableObject {
             parallelSeparateVersionID: parallelSeparateVersionID,
             panelTab: panelTab,
             panelHeightPercent: panelHeightPercent,
-            repeatChapter: repeatChapter)
+            repeatChapter: repeatChapter,
+            voiceGender: voiceGender,
+            speechSpeedPercent: speechSpeedPercent,
+            versePauseSeconds: versePauseSeconds,
+            voiceChoices: voiceChoices)
         try? iCloudSync.shared.save(settings, as: .settings)
     }
 
@@ -1420,7 +1499,11 @@ public final class PersonalData: ObservableObject {
             parallelSeparateVersionID: parallelSeparateVersionID,
             panelTab: panelTab,
             panelHeightPercent: panelHeightPercent,
-            repeatChapter: repeatChapter)
+            repeatChapter: repeatChapter,
+            voiceGender: voiceGender,
+            speechSpeedPercent: speechSpeedPercent,
+            versePauseSeconds: versePauseSeconds,
+            voiceChoices: voiceChoices)
         try encoder.encode(settings)
             .write(to: folder.appendingPathComponent("settings.json"))
         return folder
@@ -1495,6 +1578,10 @@ public final class PersonalData: ObservableObject {
                 showStrongs = s.showStrongs
                 if let sr = s.showRedLetters { showRedLetters = sr }
                 if let rc = s.repeatChapter { repeatChapter = rc }
+                if let vg = s.voiceGender { voiceGender = vg }
+                if let sp = s.speechSpeedPercent { speechSpeedPercent = sp }
+                if let ps = s.versePauseSeconds { versePauseSeconds = ps }
+                if let vc = s.voiceChoices, !vc.isEmpty { voiceChoices = vc }
                 if let ids = s.compareVersionIDs { compareVersionIDs = ids }
                 if let cid = s.commentaryModuleID, !cid.isEmpty {
                     commentaryModuleID = cid

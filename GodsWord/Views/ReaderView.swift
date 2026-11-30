@@ -1222,7 +1222,13 @@ struct ReaderView: View {
         speech.speak(verses: verses,
                      startingVerse: selectedVerses.min(),
                      language: history.version.language,
-                     repeatChapter: personalData.repeatChapter)
+                     repeatChapter: personalData.repeatChapter,
+                     gender: SpeechText.GenderPreference(
+                         rawValue: personalData.voiceGender) ?? .automatic,
+                     pickedVoiceID: personalData.voiceChoices[
+                         SpeechText.primaryLanguage(history.version.language)],
+                     speedPercent: personalData.speechSpeedPercent,
+                     pauseSeconds: personalData.versePauseSeconds)
     }
 
     private var bottomControl: some View {
