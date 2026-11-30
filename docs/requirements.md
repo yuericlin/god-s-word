@@ -1508,3 +1508,13 @@ Multiple (KJV Gen 1:1-2):
   matching installed voice falls back to the best voice
   for the language; nothing is ever read in a fallback
   language (REQ-RA-1).
+- **REQ-RA-9:** The Voice style section ends with a Sample
+  button: "Play Sample · John 3:16-17" reads those two
+  verses in the current version's own text with the
+  language's style as it stands on the page (the resolved
+  voice, the speed, the pause between the verses), so a
+  style can be heard before it is used for a chapter.
+  While the sample plays the button reads "Stop Sample";
+  leaving the page stops it. The button appears only
+  when iOS has a voice for the version's language
+  (REQ-RA-1).

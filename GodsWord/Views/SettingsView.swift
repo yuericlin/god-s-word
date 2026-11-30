@@ -974,6 +974,11 @@ struct ReadAloudSettingsView: View {
     @EnvironmentObject private var personalData: PersonalData
 
     @Environment(\.dismiss) private var dismiss
+
+    /// Plays the style sample (REQ-RA-9); separate from
+    /// the reader's own speech service.
+    @State private var sampleSpeech = SpeechService()
+
     var body: some View {
         List {
             Toggle("Repeat after chapter ends",
@@ -1018,6 +1023,18 @@ struct ReadAloudSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    if SpeechService.isSupported(
+                        language: history.version.language) {
+                        Button {
+                            toggleSample(history)
+                        } label: {
+                            Label(sampleSpeech.state == .idle
+                                    ? "Play Sample · John 3:16-17"
+                                    : "Stop Sample",
+                                  systemImage: sampleSpeech.state == .idle
+                                    ? "play.circle" : "stop.circle")
+                        }
+                    }
                 } header: {
                     Text("Voice style · \(languageName(primary))")
                 }
@@ -1028,6 +1045,39 @@ struct ReadAloudSettingsView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }
             }
+        }
+        .onDisappear { sampleSpeech.stop() }
+    }
+
+    /// Play or stop the style sample (REQ-RA-9): John
+    /// 3:16-17 in the current version's own text, spoken
+    /// with the language's style as it stands on this page.
+    private func toggleSample(_ history: ReadingHistory) {
+        if sampleSpeech.state != .idle {
+            sampleSpeech.stop()
+            return
+        }
+        Task {
+            guard let chapter = try? await history.version
+                    .loadChapter(testament: 2, book: 4,
+                                 chapter: 3) else { return }
+            let verses = chapter.filter {
+                $0.verse == 16 || $0.verse == 17
+            }
+            guard !verses.isEmpty else { return }
+            let style = personalData.voiceStyle(
+                forPrimaryLanguage: SpeechText.primaryLanguage(
+                    history.version.language))
+            sampleSpeech.speak(verses: verses,
+                               startingVerse: 16,
+                               language: history.version.language,
+                               repeatChapter: false,
+                               gender: SpeechText.GenderPreference(
+                                   rawValue: style.gender) ?? .automatic,
+                               pickedVoiceID: style.voiceID.isEmpty
+                                   ? nil : style.voiceID,
+                               speedPercent: style.speedPercent,
+                               pauseSeconds: style.pauseSeconds)
         }
     }
 
