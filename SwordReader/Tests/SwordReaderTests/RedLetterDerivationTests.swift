@@ -278,6 +278,21 @@ final class RedLetterDerivationTests: XCTestCase {
         XCTAssertEqual(out[1]?.map { [$0.start, $0.end] }, [[8, 22]])
     }
 
+    func testBracketQuotedSayingPaintsJohnSeven() {
+        // ChiUns John 7:36: the Jews quote Jesus's saying
+        // 『你们要找我，却找不着；我所在的地方，你们不能到』
+        // and puzzle over it. The source tags the saying's
+        // content, and only the saying paints — the puzzling
+        // around it is theirs. (The pre-regeneration table
+        // painted the whole verse.)
+        let text = "他说：『你们要找我，却找不着；我所在的地方，你们不能到』，这话是甚么意思呢？」"
+        let out = RedLetterDerivation.deriveChapter(
+            target: [(verse: 1, text: text)],
+            truth: [1: truth([(37, 110)], length: 112)],
+            startsInside: [:], mode: .brackets)
+        XCTAssertEqual(out[1]?.map { [$0.start, $0.end] }, [[3, 28]])
+    }
+
     func testBracketCarryOverFrameVetoed() {
         // ChiUns Acts 22:10: Paul's narration carries over from
         // the verses before (the parity seed), holding his own
