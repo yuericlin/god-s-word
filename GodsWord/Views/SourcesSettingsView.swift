@@ -20,6 +20,7 @@ struct SourcesSettingsView: View {
         sources.filter { $0.repositoryURL != nil }
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -98,6 +99,11 @@ struct SourcesSettingsView: View {
         }
         .navigationTitle("Sources")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear(perform: reload)
         .sheet(isPresented: $addingSource, onDismiss: reload) {
             SourceEditView()
@@ -177,6 +183,7 @@ struct LanguagesSettingsView: View {
             .sorted { $0.name < $1.name }
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             if selectedRows.isEmpty {
@@ -220,6 +227,11 @@ struct LanguagesSettingsView: View {
         }
         .navigationTitle("Languages")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .sheet(isPresented: $showingPicker) {
             LanguageCatalogView()
         }

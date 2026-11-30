@@ -536,6 +536,7 @@ struct CurrentVersionPicker: View {
     @State private var importTarget: BibleSource?
     @State private var importError: String?
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
@@ -572,6 +573,11 @@ struct CurrentVersionPicker: View {
         }
         .navigationTitle("Current Version")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear(perform: refresh)
         .sheet(isPresented: $showingDownload, onDismiss: refresh) {
             RepositoryView()
@@ -745,6 +751,7 @@ struct PanelModePicker: View {
         AuxiliaryPanelView.PanelTab(rawValue: personalData.panelTab) ?? .notes
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -770,6 +777,11 @@ struct PanelModePicker: View {
         }
         .navigationTitle("Current Mode")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
     }
 }
 
@@ -789,6 +801,7 @@ struct PanelHeightSettingsView: View {
         )
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -811,6 +824,11 @@ struct PanelHeightSettingsView: View {
         }
         .navigationTitle("Panel Height")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
     }
 }
 
@@ -831,6 +849,7 @@ struct ParallelSettingsView: View {
     @Environment(\.moduleStore) private var store
     @State private var versions: [BibleVersion] = []
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -857,6 +876,11 @@ struct ParallelSettingsView: View {
         }
         .navigationTitle("Parallel")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear {
             versions = BibleVersion.allInstalled(in: store)
         }
@@ -949,6 +973,7 @@ struct ReadAloudSettingsView: View {
 
     @EnvironmentObject private var personalData: PersonalData
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Toggle("Repeat after chapter ends",
@@ -999,6 +1024,11 @@ struct ReadAloudSettingsView: View {
             }
         }
         .navigationTitle("Read aloud")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
     }
 
     /// A binding to one language's remembered voice style:
@@ -1057,6 +1087,7 @@ struct VoicePickerView: View {
             style: personalData.voiceStyle(forPrimaryLanguage: primary))
     }
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             if voices.isEmpty {
@@ -1085,6 +1116,11 @@ struct VoicePickerView: View {
             }
         }
         .navigationTitle("Voice · \(languageName)")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
     }
 
     private var languageName: String {

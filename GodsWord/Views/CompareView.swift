@@ -141,6 +141,7 @@ struct CompareVersionsPicker: View {
     @Environment(\.moduleStore) private var store
     @State private var versions: [BibleVersion] = []
 
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -173,6 +174,11 @@ struct CompareVersionsPicker: View {
         }
         .navigationTitle("Compare versions")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear { versions = BibleVersion.allInstalled(in: store) }
     }
 }

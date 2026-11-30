@@ -626,6 +626,13 @@ Multiple (KJV Gen 1:1-2):
   a space before closing punctuation (`,` `.` `)` `]` or a
   closing quote) never prints. Latin word spacing is otherwise
   untouched — on KJV text the sanitizer changes nothing.
+- **REQ-RS-7:** Every page of the Settings stack — the root
+  and every page pushed from it, at any depth (Languages,
+  Current version, Sources, Read aloud and its Voice
+  picker, Licenses, …) — carries a Done button in its
+  top-right toolbar, like the root's. Done at any depth
+  dismisses Settings entirely and returns to the reading
+  view; Back still steps back one level.
 
 ---
 
