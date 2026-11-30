@@ -5,6 +5,24 @@ import SwiftUI
 import SwordReader
 import UniformTypeIdentifiers
 
+/// The Settings root's own dismiss action, carried in the
+/// environment (REQ-RS-7): a pushed page's own dismiss()
+/// only pops back one level in this stack, so every page's
+/// Done calls the root's action and exits Settings
+/// entirely. Pages also used as sheets elsewhere fall back
+/// to their own dismiss when no root action is set.
+private struct DismissSettingsKey: EnvironmentKey {
+    static let defaultValue: DismissAction? = nil
+}
+
+extension EnvironmentValues {
+    var dismissSettings: DismissAction? {
+        get { self[DismissSettingsKey.self] }
+        set { self[DismissSettingsKey.self] = newValue }
+    }
+}
+
+
 struct SettingsView: View {
     /// The live reading, when Settings is opened over the reader
     /// or over the Library's current book; the Current version
@@ -264,6 +282,7 @@ struct SettingsView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .environment(\.dismissSettings, dismiss)
             .fileImporter(isPresented: $showingImporter,
                           allowedContentTypes: [.json, .zip],
                           allowsMultipleSelection: true) { result in
@@ -537,6 +556,7 @@ struct CurrentVersionPicker: View {
     @State private var importError: String?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     var body: some View {
         List {
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
@@ -575,7 +595,7 @@ struct CurrentVersionPicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
         .onAppear(perform: refresh)
@@ -752,6 +772,7 @@ struct PanelModePicker: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     var body: some View {
         List {
             Section {
@@ -779,7 +800,7 @@ struct PanelModePicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
     }
@@ -802,6 +823,7 @@ struct PanelHeightSettingsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     var body: some View {
         List {
             Section {
@@ -826,7 +848,7 @@ struct PanelHeightSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
     }
@@ -850,6 +872,7 @@ struct ParallelSettingsView: View {
     @State private var versions: [BibleVersion] = []
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     var body: some View {
         List {
             Section {
@@ -878,7 +901,7 @@ struct ParallelSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
         .onAppear {
@@ -974,6 +997,7 @@ struct ReadAloudSettingsView: View {
     @EnvironmentObject private var personalData: PersonalData
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
 
     /// Plays the style sample (REQ-RA-9); separate from
     /// the reader's own speech service.
@@ -989,7 +1013,6 @@ struct ReadAloudSettingsView: View {
                 let style = styleBinding(primary)
                 Section {
                     Picker("Voice gender", selection: style.gender) {
-                        Text("Default").tag("automatic")
                         Text("Female").tag("female")
                         Text("Male").tag("male")
                     }
@@ -1043,7 +1066,7 @@ struct ReadAloudSettingsView: View {
         .navigationTitle("Read aloud")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
         .onDisappear { sampleSpeech.stop() }
@@ -1138,6 +1161,7 @@ struct VoicePickerView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     var body: some View {
         List {
             if voices.isEmpty {
@@ -1168,7 +1192,7 @@ struct VoicePickerView: View {
         .navigationTitle("Voice · \(languageName)")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
     }

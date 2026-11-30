@@ -395,7 +395,12 @@ public final class PersonalData: ObservableObject {
     /// The voice style for one language (the defaults when
     /// the language has none yet).
     public func voiceStyle(forPrimaryLanguage code: String) -> VoiceStyle {
-        voiceStyles[code] ?? .defaults
+        var style = voiceStyles[code] ?? .defaults
+        // Earlier builds offered a "Default" gender choice;
+        // the app's default IS Male (REQ-RA-7), so a stored
+        // "automatic" reads as Male now.
+        if style.gender == "automatic" { style.gender = "male" }
+        return style
     }
 
     /// Remembers one language's voice style.

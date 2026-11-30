@@ -632,7 +632,11 @@ Multiple (KJV Gen 1:1-2):
   picker, Licenses, …) — carries a Done button in its
   top-right toolbar, like the root's. Done at any depth
   dismisses Settings entirely and returns to the reading
-  view; Back still steps back one level.
+  view; Back still steps back one level. (A pushed page's
+  own dismiss() only pops one level in this stack, so the
+  pages call the root's dismiss action, carried in the
+  environment; pages also used as sheets elsewhere fall
+  back to their own dismiss.)
 
 ---
 
@@ -1484,13 +1488,16 @@ Multiple (KJV Gen 1:1-2):
   starts; changing it mid-reading applies to the next one.
 - **REQ-RA-7:** The Read aloud page shows the voice style
   for the current version's language only: a Voice gender
-  control (Default, Female or Male), a Speed slider
+  control (Female or Male — there is no "Default" choice:
+  the app's default is itself one of the two, Male), a
+  Speed slider
   (50–150% of the iOS default rate) and a Pause between
   verses slider (0–2 seconds). Every language keeps its
   own style — the style of each language of a version the
   user has read is remembered — and a language with no
   remembered style starts from the defaults (Male, 78%,
-  0.8s). A reading uses its own version's language style,
+  0.8s); a style stored as "automatic" by an earlier build
+  reads as Male. A reading uses its own version's language style,
   captured when the reading starts; changing it mid-reading
   applies to the next reading (the REQ-RA-6 rule).
 - **REQ-RA-8:** A Voice row on the same page opens a picker
