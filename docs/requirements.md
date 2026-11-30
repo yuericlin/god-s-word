@@ -1455,8 +1455,9 @@ Multiple (KJV Gen 1:1-2):
   and Strong's numbers and section-heading pilcrows (¶)
   never reach the synthesizer.
 - **REQ-RA-4:** The voice matches the version's language
-  (Chinese prefers the mainland zh-CN voice); the rate is
-  the iOS default.
+  (Chinese prefers the mainland zh-CN voice), chosen under
+  REQ-RA-8; the rate and the pause between verses follow
+  REQ-RA-7.
 - **REQ-RA-5:** States: idle shows speaker.wave.3 (outline);
   while speaking, pause and stop buttons take its place;
   while paused, play (resume) and stop. Stopping — by the
@@ -1472,3 +1473,24 @@ Multiple (KJV Gen 1:1-2):
   looping until playback is stopped or the reading is
   interrupted (REQ-RA-5). The value is read when a reading
   starts; changing it mid-reading applies to the next one.
+- **REQ-RA-7:** The Read aloud page shows the voice style
+  for the current version's language only: a Voice gender
+  control (Default, Female or Male), a Speed slider
+  (50–150% of the iOS default rate) and a Pause between
+  verses slider (0–2 seconds). Every language keeps its
+  own style — the style of each language of a version the
+  user has read is remembered — and a language with no
+  remembered style starts from the defaults (Male, 78%,
+  0.8s). A reading uses its own version's language style,
+  captured when the reading starts; changing it mid-reading
+  applies to the next reading (the REQ-RA-6 rule).
+- **REQ-RA-8:** A Voice row on the same page opens a picker
+  listing the voices installed on the device for the
+  current version's language, each with its gender and
+  quality tier (Premium, Enhanced or Standard). Automatic
+  follows REQ-RA-7's gender at the best installed quality;
+  a picked voice wins over the gender control and is
+  remembered as part of that language's style. A pick or a
+  gender with no matching installed voice falls back to
+  the best voice for the language; nothing is ever read in
+  a fallback language (REQ-RA-1).

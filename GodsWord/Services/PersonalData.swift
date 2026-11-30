@@ -37,8 +37,31 @@ public struct NoteTimes: Codable, Sendable {
 /// Everything synced to Google Drive. Module *contents* are not included;
 /// the backup records which module IDs were installed so they can be
 /// re-downloaded from the repository on restore.
+/// One language's read-aloud voice style (REQ-RA-7/RA-8):
+/// the gender preference, speed, pause and picked voice
+/// every version in that language reads with. A language
+/// with no remembered style uses the defaults.
+public struct VoiceStyle: Codable, Equatable, Sendable {
+    /// A SpeechText GenderPreference raw value.
+    public var gender: String = "male"
+    /// Speed as a percentage of the iOS default rate.
+    public var speedPercent: Double = 78
+    /// Pause between verses, in seconds.
+    public var pauseSeconds: Double = 0.8
+    /// The picked voice's identifier; "" = automatic.
+    public var voiceID: String = ""
+    public init(gender: String = "male", speedPercent: Double = 78,
+                pauseSeconds: Double = 0.8, voiceID: String = "") {
+        self.gender = gender
+        self.speedPercent = speedPercent
+        self.pauseSeconds = pauseSeconds
+        self.voiceID = voiceID
+    }
+    public static let defaults = VoiceStyle()
+}
+
 public struct BackupPayload: Codable, Sendable {
-    public var version: Int = 16
+    public var version: Int = 17
     public var fontSize: Double
     public var verseByVerse: Bool
     public var showStrongs: Bool
@@ -48,6 +71,10 @@ public struct BackupPayload: Codable, Sendable {
     /// Read-aloud repeat preference (REQ-RA-6); payloads written
     /// before it existed decode to the default, false.
     public var repeatChapter: Bool
+    /// Read-aloud voice styles (REQ-RA-7/RA-8), keyed by
+    /// primary language code; payloads written before they
+    /// existed decode to [:] (every language at its defaults).
+    public var voiceStyles: [String: VoiceStyle]
     public var positions: [String: ReadingPosition]  // moduleID -> position
     public var installedModuleIDs: [String]
     public var bookmarks: [Bookmark]
@@ -105,6 +132,7 @@ public struct BackupPayload: Codable, Sendable {
 
     public init(fontSize: Double, verseByVerse: Bool = false, showStrongs: Bool = false,
                 showRedLetters: Bool = true, repeatChapter: Bool = false,
+                voiceStyles: [String: VoiceStyle] = [:],
                 positions: [String: ReadingPosition], installedModuleIDs: [String],
                 bookmarks: [Bookmark] = [], highlights: [Highlight] = [],
                 verseNotes: [String: String] = [:],
@@ -133,6 +161,7 @@ public struct BackupPayload: Codable, Sendable {
         self.showStrongs = showStrongs
         self.showRedLetters = showRedLetters
         self.repeatChapter = repeatChapter
+        self.voiceStyles = voiceStyles
         self.positions = positions
         self.installedModuleIDs = installedModuleIDs
         self.bookmarks = bookmarks
@@ -170,6 +199,7 @@ public struct BackupPayload: Codable, Sendable {
         showStrongs = try c.decodeIfPresent(Bool.self, forKey: .showStrongs) ?? false
         showRedLetters = try c.decodeIfPresent(Bool.self, forKey: .showRedLetters) ?? true
         repeatChapter = try c.decodeIfPresent(Bool.self, forKey: .repeatChapter) ?? false
+        voiceStyles = try c.decodeIfPresent([String: VoiceStyle].self, forKey: .voiceStyles) ?? [:]
         positions = try c.decode([String: ReadingPosition].self, forKey: .positions)
         installedModuleIDs = try c.decode([String].self, forKey: .installedModuleIDs)
         bookmarks = try c.decodeIfPresent([Bookmark].self, forKey: .bookmarks) ?? []
@@ -207,6 +237,7 @@ public final class PersonalData: ObservableObject {
     private let showStrongsKey = "gw.showStrongs.v1"
     private let showRedLettersKey = "gw.showRedLetters.v1"
     private let repeatChapterKey = "gw.repeatChapter.v1"
+    private let voiceStylesKey = "gw.voiceStyles.v1"
     private let historyLogKey = "gw.historyLog.v1"
     private let lastReadingKey = "gw.lastReading.v1"
     private let bookmarksKey = "gw.bookmarks.v1"
@@ -243,6 +274,12 @@ public final class PersonalData: ObservableObject {
         // turns red letters off.
         self.showRedLetters = defaults.object(forKey: showRedLettersKey) as? Bool ?? true
         self.repeatChapter = defaults.bool(forKey: repeatChapterKey)
+        if let data = defaults.data(forKey: voiceStylesKey),
+           let decoded = try? JSONDecoder().decode([String: VoiceStyle].self, from: data) {
+            self.voiceStyles = decoded
+        } else {
+            self.voiceStyles = [:]
+        }
         let log: [HistoryEntry]
         if let data = defaults.data(forKey: "gw.historyLog.v1"),
            let decoded = try? JSONDecoder().decode([HistoryEntry].self, from: data) {
@@ -343,6 +380,28 @@ public final class PersonalData: ObservableObject {
     /// chapter over (REQ-RA-6); default false.
     @Published public var repeatChapter: Bool {
         didSet { defaults.set(repeatChapter, forKey: repeatChapterKey) }
+    }
+
+    /// Each language's read-aloud voice style (REQ-RA-7/RA-8),
+    /// keyed by primary language code; a language with no
+    /// entry reads with VoiceStyle.defaults.
+    @Published public var voiceStyles: [String: VoiceStyle] {
+        didSet {
+            defaults.set(try? JSONEncoder().encode(voiceStyles),
+                         forKey: voiceStylesKey)
+        }
+    }
+
+    /// The voice style for one language (the defaults when
+    /// the language has none yet).
+    public func voiceStyle(forPrimaryLanguage code: String) -> VoiceStyle {
+        voiceStyles[code] ?? .defaults
+    }
+
+    /// Remembers one language's voice style.
+    public func setVoiceStyle(_ style: VoiceStyle,
+                              forPrimaryLanguage code: String) {
+        voiceStyles[code] = style
     }
 
     /// Full reading history, most recent first. Persisted in UserDefaults.
@@ -1040,6 +1099,7 @@ public final class PersonalData: ObservableObject {
                       showStrongs: showStrongs,
                       showRedLetters: showRedLetters,
                       repeatChapter: repeatChapter,
+                      voiceStyles: voiceStyles,
                       positions: positions,
                       installedModuleIDs: installedModuleIDs,
                       bookmarks: bookmarks,
@@ -1073,6 +1133,9 @@ public final class PersonalData: ObservableObject {
         showStrongs = payload.showStrongs
         showRedLetters = payload.showRedLetters
         repeatChapter = payload.repeatChapter
+        if !payload.voiceStyles.isEmpty {
+            voiceStyles = payload.voiceStyles
+        }
         positions = payload.positions
         // Old backups predate bookmarks (decode yields []); don't let
         // those wipe the current ribbons.
@@ -1210,6 +1273,9 @@ public final class PersonalData: ObservableObject {
         /// The read-aloud repeat preference (REQ-RA-6); optional
         /// for the same reason.
         public var repeatChapter: Bool?
+        /// Read-aloud voice styles (REQ-RA-7/RA-8); optional
+        /// for the same reason.
+        public var voiceStyles: [String: VoiceStyle]?
     }
 
     private func syncBookmarksToiCloud() {
@@ -1309,7 +1375,8 @@ public final class PersonalData: ObservableObject {
             parallelSeparateVersionID: parallelSeparateVersionID,
             panelTab: panelTab,
             panelHeightPercent: panelHeightPercent,
-            repeatChapter: repeatChapter)
+            repeatChapter: repeatChapter,
+            voiceStyles: voiceStyles)
         try? iCloudSync.shared.save(settings, as: .settings)
     }
 
@@ -1420,7 +1487,8 @@ public final class PersonalData: ObservableObject {
             parallelSeparateVersionID: parallelSeparateVersionID,
             panelTab: panelTab,
             panelHeightPercent: panelHeightPercent,
-            repeatChapter: repeatChapter)
+            repeatChapter: repeatChapter,
+            voiceStyles: voiceStyles)
         try encoder.encode(settings)
             .write(to: folder.appendingPathComponent("settings.json"))
         return folder
@@ -1495,6 +1563,7 @@ public final class PersonalData: ObservableObject {
                 showStrongs = s.showStrongs
                 if let sr = s.showRedLetters { showRedLetters = sr }
                 if let rc = s.repeatChapter { repeatChapter = rc }
+                if let vs = s.voiceStyles, !vs.isEmpty { voiceStyles = vs }
                 if let ids = s.compareVersionIDs { compareVersionIDs = ids }
                 if let cid = s.commentaryModuleID, !cid.isEmpty {
                     commentaryModuleID = cid

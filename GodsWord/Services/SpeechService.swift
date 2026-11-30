@@ -26,13 +26,15 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     /// for: set before the activation hops off the main thread,
     /// consumed when it lands.
     private var pendingSpeech: (utterances: [SpeechText.Utterance],
-                                voiceCode: String)?
+                                voiceID: String, rate: Float,
+                                pause: TimeInterval)?
     /// The reading in progress, kept so a finished chapter can
     /// start over when repeat is on (REQ-RA-6); set when speech
     /// actually starts, cleared by stop and by a finish that
     /// does not repeat.
     private var activeReading: (utterances: [SpeechText.Utterance],
-                                voiceCode: String)?
+                                voiceID: String, rate: Float,
+                                pause: TimeInterval)?
     /// Whether the reading in progress repeats at the end —
     /// captured when the reading starts, so flipping the
     /// setting mid-reading applies to the next reading.
@@ -64,17 +66,24 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Starts reading the chapter's verses from `startingVerse`
-    /// (or the first verse when nil), in a voice for `language`
-    /// at the iOS default rate. With `repeatChapter` the reading
-    /// starts over each time it finishes, until stopped
-    /// (REQ-RA-6). No-op when no installed voice speaks the
-    /// language or nothing speakable remains.
+    /// (or the first verse when nil), in the voice the style
+    /// settings choose for `language` (REQ-RA-7/RA-8), at the
+    /// settings' speed with the settings' pause between
+    /// verses. The style is captured now: changing it
+    /// mid-reading applies to the next reading. With
+    /// `repeatChapter` the reading starts over each time it
+    /// finishes, until stopped (REQ-RA-6). No-op when no
+    /// installed voice speaks the language or nothing
+    /// speakable remains.
     func speak(verses: [(verse: Int, text: String)],
                startingVerse: Int?, language: String,
-               repeatChapter: Bool) {
-        let available = AVSpeechSynthesisVoice.speechVoices().map(\.language)
-        guard let voiceCode = SpeechText.voiceLanguage(
-                  for: language, available: available)
+               repeatChapter: Bool,
+               gender: SpeechText.GenderPreference,
+               pickedVoiceID: String?,
+               speedPercent: Double, pauseSeconds: Double) {
+        guard let pick = SpeechText.pickVoice(
+                  for: language, from: Self.candidates(),
+                  gender: gender, pickedIdentifier: pickedVoiceID)
         else { return }
         let utterances = SpeechText.utterances(
             verses: verses, startingVerse: startingVerse)
@@ -82,7 +91,10 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         stop()
         speakGeneration += 1
         let generation = speakGeneration
-        pendingSpeech = (utterances, voiceCode)
+        pendingSpeech = (utterances, pick.identifier,
+                         Float(SpeechText.rate(
+                             forSpeedPercent: speedPercent)),
+                         pauseSeconds)
         repeatEnabled = repeatChapter
         // The session is configured and activated off the main
         // thread (see sessionQueue); speech starts when that
@@ -95,19 +107,11 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
             Task { @MainActor in
                 guard let self,
                       self.speakGeneration == generation,
-                      let pending = self.pendingSpeech,
-                      let voice = AVSpeechSynthesisVoice(
-                          language: pending.voiceCode)
+                      let pending = self.pendingSpeech
                 else { return }
                 self.pendingSpeech = nil
                 self.activeReading = pending
-                self.utterancesRemaining = pending.utterances.count
-                for u in pending.utterances {
-                    let utterance = AVSpeechUtterance(string: u.text)
-                    utterance.voice = voice
-                    self.synthesizer.speak(utterance)
-                }
-                self.state = .speaking
+                self.enqueue(pending)
             }
         }
     }
@@ -138,6 +142,48 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         state = .idle
     }
 
+    /// The installed voices, reduced to what selection needs
+    /// (REQ-RA-7/RA-8).
+    private static func candidates() -> [SpeechText.VoiceCandidate] {
+        AVSpeechSynthesisVoice.speechVoices().map { voice in
+            SpeechText.VoiceCandidate(
+                identifier: voice.identifier,
+                language: voice.language,
+                gender: gender(of: voice),
+                quality: voice.quality.rawValue)
+        }
+    }
+
+    private static func gender(
+        of voice: AVSpeechSynthesisVoice
+    ) -> SpeechText.VoiceGender {
+        switch voice.gender {
+        case .male: return .male
+        case .female: return .female
+        default: return .unspecified
+        }
+    }
+
+    /// Queues a reading's utterances at its captured voice,
+    /// rate and pause (REQ-RA-7).
+    private func enqueue(
+        _ reading: (utterances: [SpeechText.Utterance],
+                    voiceID: String, rate: Float,
+                    pause: TimeInterval)
+    ) {
+        guard let voice = AVSpeechSynthesisVoice(
+            identifier: reading.voiceID) else { return }
+        utterancesRemaining = reading.utterances.count
+        for u in reading.utterances {
+            let utterance = AVSpeechUtterance(string: u.text)
+            utterance.voice = voice
+            utterance.rate = reading.rate
+            utterance.postUtteranceDelay = reading.pause
+            synthesizer.speak(utterance)
+        }
+        state = .speaking
+    }
+
     // MARK: AVSpeechSynthesizerDelegate
 
     nonisolated func speechSynthesizer(
@@ -151,17 +197,8 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
             // Repeat (REQ-RA-6): start the same reading over —
             // same chapter, same starting verse — and keep the
             // session active; anything else ends playback.
-            if self.repeatEnabled,
-               let reading = self.activeReading,
-               let voice = AVSpeechSynthesisVoice(
-                   language: reading.voiceCode) {
-                self.utterancesRemaining = reading.utterances.count
-                for u in reading.utterances {
-                    let utterance = AVSpeechUtterance(string: u.text)
-                    utterance.voice = voice
-                    self.synthesizer.speak(utterance)
-                }
-                self.state = .speaking
+            if self.repeatEnabled, let reading = self.activeReading {
+                self.enqueue(reading)
                 return
             }
             self.activeReading = nil

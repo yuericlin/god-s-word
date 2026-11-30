@@ -1219,10 +1219,19 @@ struct ReaderView: View {
     /// from the first selected verse when verses are selected,
     /// otherwise from verse 1.
     private func startSpeech() {
+        let style = personalData.voiceStyle(
+            forPrimaryLanguage: SpeechText.primaryLanguage(
+                history.version.language))
         speech.speak(verses: verses,
                      startingVerse: selectedVerses.min(),
                      language: history.version.language,
-                     repeatChapter: personalData.repeatChapter)
+                     repeatChapter: personalData.repeatChapter,
+                     gender: SpeechText.GenderPreference(
+                         rawValue: style.gender) ?? .automatic,
+                     pickedVoiceID: style.voiceID.isEmpty
+                         ? nil : style.voiceID,
+                     speedPercent: style.speedPercent,
+                     pauseSeconds: style.pauseSeconds)
     }
 
     private var bottomControl: some View {

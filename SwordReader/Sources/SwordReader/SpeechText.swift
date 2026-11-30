@@ -100,4 +100,85 @@ public enum SpeechText {
         }
         return matches.first
     }
+
+    /// A speech voice's sex, as the gender preference and the
+    /// voice picker speak of it (REQ-RA-7/RA-8).
+    public enum VoiceGender: String, Equatable {
+        case unspecified, female, male
+    }
+
+    /// The user's voice-gender preference (REQ-RA-7):
+    /// automatic follows the language's own best voice.
+    public enum GenderPreference: String, Equatable {
+        case automatic, female, male
+    }
+
+    /// An installed speech voice, reduced to what selection
+    /// needs. Quality ranks the system tiers (default <
+    /// enhanced < premium) by the system's own raw values.
+    public struct VoiceCandidate: Equatable {
+        public let identifier: String
+        public let language: String
+        public let gender: VoiceGender
+        public let quality: Int
+        public init(identifier: String, language: String,
+                    gender: VoiceGender, quality: Int) {
+            self.identifier = identifier
+            self.language = language
+            self.gender = gender
+            self.quality = quality
+        }
+    }
+
+    /// Picks the installed voice to read `language` aloud
+    /// (REQ-RA-7/RA-8): the voice picked for the language
+    /// wins; else the best-quality voice of the preferred
+    /// gender; else the best-quality voice for the language.
+    /// Quality ties break toward an exact language-code
+    /// match, then zh-CN for Chinese, then list order — the
+    /// order `voiceLanguage` has always used. Nil when no
+    /// installed voice speaks the language (REQ-RA-1).
+    public static func pickVoice(
+        for language: String,
+        from candidates: [VoiceCandidate],
+        gender: GenderPreference,
+        pickedIdentifier: String?
+    ) -> VoiceCandidate? {
+        let target = primaryLanguage(language)
+        let matches = candidates.filter {
+            primaryLanguage($0.language) == target
+        }
+        guard !matches.isEmpty else { return nil }
+        if let pickedIdentifier,
+           let picked = matches.first(where: {
+               $0.identifier == pickedIdentifier
+           }) {
+            return picked
+        }
+        let wanted = language.lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+        func rank(_ c: VoiceCandidate) -> (Int, Int, Int) {
+            let code = c.language.lowercased()
+                .replacingOccurrences(of: "_", with: "-")
+            let exact = code == wanted ? 0 : 1
+            let mainland = target == "zh" && code.hasSuffix("-cn") ? 0 : 1
+            return (-c.quality, exact, mainland)
+        }
+        if gender != .automatic {
+            let wantedGender: VoiceGender =
+                gender == .female ? .female : .male
+            let ofGender = matches.filter { $0.gender == wantedGender }
+            if let best = ofGender.min(by: { rank($0) < rank($1) }) {
+                return best
+            }
+        }
+        return matches.min(by: { rank($0) < rank($1) })
+    }
+
+    /// The synthesizer rate for a speed percentage of the
+    /// iOS default rate (REQ-RA-7): 100% is the default 0.5,
+    /// so the slider's 50–150% spans 0.25–0.75.
+    public static func rate(forSpeedPercent percent: Double) -> Double {
+        min(max(percent, 0), 200) / 100 * 0.5
+    }
 }
