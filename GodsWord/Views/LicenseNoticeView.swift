@@ -5,6 +5,7 @@ import SwiftUI
 
 struct LicenseNoticeView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     var body: some View {
         List {
             Section("This app") {
@@ -30,7 +31,7 @@ struct LicenseNoticeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
     }

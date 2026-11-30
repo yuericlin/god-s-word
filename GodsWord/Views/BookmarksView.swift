@@ -66,6 +66,10 @@ struct BookmarkRibbonsRow: View {
     @State private var pendingDelete: Bookmark?
     @State private var showingDeleteConfirmation = false
 
+    /// The labeled ribbon is as tall as its two lines of
+    /// text (name + reference), scaled with Text Size.
+    @ScaledMetric(relativeTo: .headline) private var ribbonHeight: CGFloat = 40
+
     var body: some View {
         Group {
             switch style {
@@ -150,7 +154,7 @@ struct BookmarkRibbonsRow: View {
     private func deleteReveal(for bookmark: Bookmark) -> some View {
         HorizontalRibbonShape()
             .fill(Color.red)
-            .frame(height: 52)
+            .frame(height: ribbonHeight)
             .overlay(alignment: .trailing) {
                 Image(systemName: "trash")
                     .foregroundStyle(.white)
@@ -208,7 +212,7 @@ struct BookmarkRibbonsRow: View {
     private func labeledRibbon(for bookmark: Bookmark) -> some View {
         HorizontalRibbonShape()
             .fill(bookmark.color.opacity(0.55))
-            .frame(height: 52)
+            .frame(height: ribbonHeight)
             .overlay(alignment: .leading) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(bookmark.name)
@@ -252,9 +256,8 @@ struct BookmarkRibbonsRow: View {
               let onto = bookmarks.firstIndex(where: { $0.id == target.id }),
               from != onto
         else { return false }
-        // The labeled ribbon is 52pt tall; its middle is the
-        // before/after split.
-        let destination = locationY < 26 ? onto : onto + 1
+        // The ribbon's middle is the before/after split.
+        let destination = locationY < ribbonHeight / 2 ? onto : onto + 1
         personalData.moveBookmarks(fromOffsets: IndexSet(integer: from),
                                    toOffset: destination)
         return true

@@ -21,6 +21,7 @@ struct SourcesSettingsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     var body: some View {
         List {
             Section {
@@ -101,7 +102,7 @@ struct SourcesSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
         .onAppear(perform: reload)
@@ -184,6 +185,7 @@ struct LanguagesSettingsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     var body: some View {
         List {
             if selectedRows.isEmpty {
@@ -229,7 +231,7 @@ struct LanguagesSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                Button("Done") { (dismissSettings ?? dismiss)() }
             }
         }
         .sheet(isPresented: $showingPicker) {
@@ -263,6 +265,7 @@ private struct LanguageRow: Identifiable {
 struct LanguageCatalogView: View {
     @EnvironmentObject private var personalData: PersonalData
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissSettings) private var dismissSettings
     @State private var counts: [String: Int] = [:]
     @State private var loading = true
     @State private var loadFailed = false
@@ -331,7 +334,7 @@ struct LanguageCatalogView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { (dismissSettings ?? dismiss)() }
                 }
             }
             .task { await load() }
