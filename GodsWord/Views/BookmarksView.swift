@@ -7,6 +7,7 @@
 
 import SwiftUI
 import UIKit
+import UIKit
 import SwordReader
 
 /// A hanging ribbon: rectangle with a V notch cut out of the bottom.
@@ -65,10 +66,6 @@ struct BookmarkRibbonsRow: View {
     @State private var swipeOffsets: [UUID: CGFloat] = [:]
     @State private var pendingDelete: Bookmark?
     @State private var showingDeleteConfirmation = false
-
-    /// The labeled ribbon is as tall as its two lines of
-    /// text (name + reference), scaled with Text Size.
-    @ScaledMetric(relativeTo: .headline) private var ribbonHeight: CGFloat = 40
 
     var body: some View {
         Group {
@@ -154,7 +151,7 @@ struct BookmarkRibbonsRow: View {
     private func deleteReveal(for bookmark: Bookmark) -> some View {
         HorizontalRibbonShape()
             .fill(Color.red)
-            .frame(height: ribbonHeight)
+            .frame(height: 52)
             .overlay(alignment: .trailing) {
                 Image(systemName: "trash")
                     .foregroundStyle(.white)
@@ -194,12 +191,27 @@ struct BookmarkRibbonsRow: View {
             }
     }
 
-    /// Small vertical ribbon, color only — 80% of the original
-    /// 24×44 (Nov 7, 2026).
+    /// 1.5 times the line height of the reading font (the
+    /// serif system font at the user's reading size), so the
+    /// mini ribbons track the reading font size (REQ-BM-16).
+    private var miniRibbonHeight: CGFloat {
+        let size = personalData.fontSize
+        var descriptor = UIFont.systemFont(ofSize: size)
+            .fontDescriptor
+        if let serif = descriptor.withDesign(.serif) {
+            descriptor = serif
+        }
+        return UIFont(descriptor: descriptor, size: size)
+            .lineHeight * 1.5
+    }
+
+    /// Small vertical ribbon, color only. Height per
+    /// REQ-BM-16; the width stays 19.2 (80% of the original
+    /// 24-wide ribbon, Nov 7, 2026).
     private func miniRibbon(for bookmark: Bookmark) -> some View {
         RibbonShape()
             .fill(bookmark.color.opacity(0.55))
-            .frame(width: 19.2, height: 35.2)
+            .frame(width: 19.2, height: miniRibbonHeight)
             .contentShape(RibbonShape())
             .onTapGesture { onJump(bookmark) }
             .onLongPressGesture(minimumDuration: 1.0) {
@@ -212,7 +224,7 @@ struct BookmarkRibbonsRow: View {
     private func labeledRibbon(for bookmark: Bookmark) -> some View {
         HorizontalRibbonShape()
             .fill(bookmark.color.opacity(0.55))
-            .frame(height: ribbonHeight)
+            .frame(height: 52)
             .overlay(alignment: .leading) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(bookmark.name)
@@ -256,8 +268,9 @@ struct BookmarkRibbonsRow: View {
               let onto = bookmarks.firstIndex(where: { $0.id == target.id }),
               from != onto
         else { return false }
-        // The ribbon's middle is the before/after split.
-        let destination = locationY < ribbonHeight / 2 ? onto : onto + 1
+        // The labeled ribbon is 52pt tall; its middle is the
+        // before/after split.
+        let destination = locationY < 26 ? onto : onto + 1
         personalData.moveBookmarks(fromOffsets: IndexSet(integer: from),
                                    toOffset: destination)
         return true

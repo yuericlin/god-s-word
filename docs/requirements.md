@@ -578,6 +578,13 @@ Multiple (KJV Gen 1:1-2):
   it never triggers the panel's rightward drag-to-dismiss,
   the vertical reorder drag (REQ-BM-14), or the hold menu
   (REQ-BM-6).
+- **REQ-BM-16:** The reading view's mini ribbons are as
+  tall as 1.5 times the reading text's line height,
+  computed from the user's reading font size (the serif
+  system font at that size), so they grow and shrink with
+  the reading font; their width is unchanged. (The
+  bookmarks panel's labeled ribbons keep their fixed
+  52pt height.)
 ## 9. Two-level book/chapter picker
 
 - **REQ-PK-1:** The reader's top book menu opens a two-level picker sheet (not
