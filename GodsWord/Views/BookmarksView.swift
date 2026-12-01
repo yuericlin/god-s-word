@@ -67,6 +67,19 @@ struct BookmarkRibbonsRow: View {
     @State private var pendingDelete: Bookmark?
     @State private var showingDeleteConfirmation = false
 
+    /// The labeled ribbon currently being dragged in the
+    /// panel, and whether that drag has become a reorder
+    /// (vertical) rather than a swipe (REQ-BM-14/15). One
+    /// custom gesture drives both, so the hold menu
+    /// (REQ-BM-6) keeps the touch when a ribbon is held
+    /// still — the system drag-and-drop used before began
+    /// with a hold of its own and preempted the menu.
+    @State private var draggingID: UUID?
+    @State private var dragIsReorder = false
+    /// Live vertical offsets of the ribbon being reordered
+    /// (REQ-BM-14), keyed by bookmark id.
+    @State private var reorderOffsets: [UUID: CGFloat] = [:]
+
     var body: some View {
         Group {
             switch style {
@@ -82,24 +95,14 @@ struct BookmarkRibbonsRow: View {
                         ZStack(alignment: .trailing) {
                             deleteReveal(for: bookmark)
                             labeledRibbon(for: bookmark)
-                                .offset(x: swipeOffsets[bookmark.id] ?? 0)
-                                .highPriorityGesture(swipeToDeleteGesture(for: bookmark))
+                                .offset(x: swipeOffsets[bookmark.id] ?? 0,
+                                        y: ribbonYOffset(for: bookmark))
+                                .highPriorityGesture(ribbonGesture(for: bookmark))
                         }
-                            .draggable(bookmark.id.uuidString)
-                            .dropDestination(for: String.self) { items, location in
-                                dropBookmark(items.first, onto: bookmark,
-                                             locationY: location.y)
-                            } isTargeted: { targeted in
-                                if targeted { dropTargetID = bookmark.id }
-                                else if dropTargetID == bookmark.id { dropTargetID = nil }
-                            }
+                        .zIndex(draggingID == bookmark.id ? 1 : 0)
                     }
                 }
-                // Dropping in the gaps below the last ribbon
-                // moves the bookmark to the end.
-                .dropDestination(for: String.self) { items, _ in
-                    dropBookmarkAtEnd(items.first)
-                }
+                .animation(.easeInOut(duration: 0.18), value: dropTargetID)
             }
         }
         .confirmationDialog(
@@ -160,35 +163,117 @@ struct BookmarkRibbonsRow: View {
             .opacity((swipeOffsets[bookmark.id] ?? 0) < 0 ? 1 : 0)
     }
 
-    /// Right-to-left swipe on a labeled ribbon (REQ-BM-15).
-    /// Only a leftward, horizontally dominant drag engages, so
-    /// the vertical reorder drag, the hold menu and the panel's
-    /// rightward dismiss keep their gestures; its high priority
-    /// keeps the panel's dismiss from tracking it at all.
-    /// Releasing past half the ribbon asks for confirmation —
+    /// The one drag a labeled ribbon answers to (REQ-BM-14/15):
+    /// the direction of the first real movement decides what
+    /// the drag is — leftward and horizontally dominant swipes
+    /// toward delete (REQ-BM-15); vertical movement reorders
+    /// (REQ-BM-14). A touch that never moves belongs to the
+    /// tap and the hold menu (REQ-BM-5/6), which is why this
+    /// is a custom gesture: the system drag-and-drop used
+    /// before began with a hold of its own and preempted the
+    /// menu. Its high priority keeps the panel's rightward
+    /// dismiss from tracking a ribbon drag at all. Releasing a
+    /// swipe past half the ribbon asks for confirmation —
     /// nothing is deleted by the swipe alone; a shorter swipe
     /// springs back.
-    private func swipeToDeleteGesture(for bookmark: Bookmark) -> some Gesture {
+    private func ribbonGesture(for bookmark: Bookmark) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .local)
             .onChanged { value in
+                if draggingID == nil {
+                    draggingID = bookmark.id
+                    dragIsReorder = false
+                }
+                guard draggingID == bookmark.id else { return }
                 let t = value.translation
-                if t.width < 0, abs(t.width) > abs(t.height) {
+                if dragIsReorder {
+                    updateReorder(for: bookmark, translationY: t.height)
+                } else if abs(t.height) > abs(t.width) {
+                    dragIsReorder = true
+                    if swipeOffsets[bookmark.id] != nil {
+                        swipeOffsets[bookmark.id] = 0
+                    }
+                    updateReorder(for: bookmark, translationY: t.height)
+                } else if t.width < 0 {
                     swipeOffsets[bookmark.id] = t.width
                 } else if swipeOffsets[bookmark.id] != nil {
                     swipeOffsets[bookmark.id] = 0
                 }
             }
             .onEnded { value in
-                let t = value.translation
-                let dx = t.width < 0 && abs(t.width) > abs(t.height) ? t.width : 0
-                withAnimation(.easeOut(duration: 0.2)) {
-                    swipeOffsets[bookmark.id] = 0
+                guard draggingID == bookmark.id else { return }
+                if dragIsReorder {
+                    commitReorder(for: bookmark)
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        reorderOffsets[bookmark.id] = 0
+                    }
+                    dropTargetID = nil
+                } else {
+                    let t = value.translation
+                    let dx = t.width < 0 && abs(t.width) > abs(t.height) ? t.width : 0
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        swipeOffsets[bookmark.id] = 0
+                    }
+                    if dx <= -120 {
+                        pendingDelete = bookmark
+                        showingDeleteConfirmation = true
+                    }
                 }
-                if dx <= -120 {
-                    pendingDelete = bookmark
-                    showingDeleteConfirmation = true
-                }
+                draggingID = nil
+                dragIsReorder = false
             }
+    }
+
+    /// Vertical offset of a labeled ribbon while reordering:
+    /// the dragged ribbon follows the finger; the ribbons
+    /// between it and its target shift one row to open the
+    /// gap it would land in (REQ-BM-14).
+    private func ribbonYOffset(for bookmark: Bookmark) -> CGFloat {
+        if draggingID == bookmark.id {
+            return reorderOffsets[bookmark.id] ?? 0
+        }
+        guard dragIsReorder, let draggedID = draggingID,
+              let from = bookmarks.firstIndex(where: { $0.id == draggedID }),
+              let to = dropTargetID.flatMap({ id in
+                  bookmarks.firstIndex(where: { $0.id == id }) }),
+              let idx = bookmarks.firstIndex(where: { $0.id == bookmark.id })
+        else { return 0 }
+        if from < to, idx > from, idx <= to { return -62 }
+        if to < from, idx >= to, idx < from { return 62 }
+        return 0
+    }
+
+    /// Where a reorder drag of `bookmark` currently points:
+    /// the row whose center is nearest the dragged ribbon's
+    /// center, and that center's height within the row.
+    private func reorderTarget(for bookmark: Bookmark,
+                               translationY: CGFloat)
+        -> (target: Bookmark, locationY: CGFloat)? {
+        guard let from = bookmarks.firstIndex(where: { $0.id == bookmark.id })
+        else { return nil }
+        // A row is the 52pt ribbon plus the 10pt row spacing.
+        let pitch: CGFloat = 62
+        let center = CGFloat(from) * pitch + 26 + translationY
+        let hovered = min(max(Int(((center - 26) / pitch).rounded()), 0),
+                          bookmarks.count - 1)
+        return (bookmarks[hovered], center - CGFloat(hovered) * pitch)
+    }
+
+    private func updateReorder(for bookmark: Bookmark,
+                               translationY: CGFloat) {
+        reorderOffsets[bookmark.id] = translationY
+        if let (target, _) = reorderTarget(for: bookmark,
+                                           translationY: translationY) {
+            dropTargetID = target.id == bookmark.id ? nil : target.id
+        }
+    }
+
+    private func commitReorder(for bookmark: Bookmark) {
+        guard let dy = reorderOffsets[bookmark.id],
+              let (target, locationY) = reorderTarget(for: bookmark,
+                                                      translationY: dy)
+        else { return }
+        _ = dropBookmark(bookmark.id.uuidString, onto: target,
+                         locationY: locationY)
     }
 
     /// 1.5 times the line height of the reading font (the
@@ -273,18 +358,6 @@ struct BookmarkRibbonsRow: View {
         let destination = locationY < 26 ? onto : onto + 1
         personalData.moveBookmarks(fromOffsets: IndexSet(integer: from),
                                    toOffset: destination)
-        return true
-    }
-
-    /// Handles a ribbon dropped below the last one: it moves to
-    /// the end of the list (REQ-BM-14).
-    private func dropBookmarkAtEnd(_ idString: String?) -> Bool {
-        guard let idString, let draggedID = UUID(uuidString: idString),
-              let from = bookmarks.firstIndex(where: { $0.id == draggedID }),
-              from != bookmarks.count - 1
-        else { return false }
-        personalData.moveBookmarks(fromOffsets: IndexSet(integer: from),
-                                   toOffset: bookmarks.count)
         return true
     }
 

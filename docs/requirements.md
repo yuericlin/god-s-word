@@ -554,11 +554,16 @@ Multiple (KJV Gen 1:1-2):
   area's long-press Assign Bookmark keeps targeting the
   chapter.
 - **REQ-BM-14:** The bookmarks panel's list is rearrangeable by
-  drag and drop: pressing a labeled ribbon and dragging it
-  moves its bookmark — dropping on the top half of a ribbon
-  lands it before that ribbon, on the bottom half after it,
-  and dropping below the last ribbon moves it to the end; the
-  ribbon under the drag is outlined while it is targeted. The
+  dragging: pressing a labeled ribbon and dragging it
+  vertically moves its bookmark — the ribbons in between
+  shift to open the gap, releasing with the dragged ribbon's
+  center in the top half of a ribbon lands it before that
+  ribbon, in the bottom half after it, and dragging below
+  the last ribbon moves it to the end; the ribbon under the
+  drag is outlined while it is targeted. The drag is a
+  custom gesture, not the system drag-and-drop: the system
+  drag begins with a hold of its own and preempted the
+  hold menu (REQ-BM-6) on device. The
   stored order is the display order everywhere (panel, reader
   ribbons, Assign list), and a move persists like any other
   bookmark change (REQ-BM-7) but stamps no times
