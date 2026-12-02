@@ -98,6 +98,7 @@ struct BookmarkRibbonsRow: View {
                                 .offset(x: swipeOffsets[bookmark.id] ?? 0,
                                         y: ribbonYOffset(for: bookmark))
                                 .highPriorityGesture(ribbonGesture(for: bookmark))
+                                .simultaneousGesture(holdMenuGesture(for: bookmark))
                         }
                         .zIndex(draggingID == bookmark.id ? 1 : 0)
                     }
@@ -161,6 +162,23 @@ struct BookmarkRibbonsRow: View {
                     .padding(.trailing, 16)
             }
             .opacity((swipeOffsets[bookmark.id] ?? 0) < 0 ? 1 : 0)
+    }
+
+    /// The hold that opens a labeled ribbon's menu
+    /// (REQ-BM-6). It is a simultaneous gesture on purpose:
+    /// a long press that must compete with the ribbon's
+    /// drag (REQ-BM-14/15) is not recognized until the drag
+    /// fails — which happens when the finger lifts — so the
+    /// menu could never appear mid-hold. Recognized
+    /// simultaneously, the hold fires after 1 second still;
+    /// moving past its small tolerance cancels it, so a
+    /// press-and-move drag is unaffected.
+    private func holdMenuGesture(for bookmark: Bookmark) -> some Gesture {
+        LongPressGesture(minimumDuration: 1.0)
+            .onEnded { _ in
+                pendingBookmark = bookmark
+                showingOptions = true
+            }
     }
 
     /// The one drag a labeled ribbon answers to (REQ-BM-14/15):
@@ -276,7 +294,7 @@ struct BookmarkRibbonsRow: View {
                          locationY: locationY)
     }
 
-    /// 1.5 times the line height of the reading font (the
+    /// 2 times the line height of the reading font (the
     /// serif system font at the user's reading size), so the
     /// mini ribbons track the reading font size (REQ-BM-16).
     private var miniRibbonHeight: CGFloat {
@@ -287,7 +305,7 @@ struct BookmarkRibbonsRow: View {
             descriptor = serif
         }
         return UIFont(descriptor: descriptor, size: size)
-            .lineHeight * 1.5
+            .lineHeight * 2
     }
 
     /// Small vertical ribbon, color only. Height per
@@ -335,10 +353,6 @@ struct BookmarkRibbonsRow: View {
             }
             .contentShape(HorizontalRibbonShape())
             .onTapGesture { onJump(bookmark) }
-            .onLongPressGesture(minimumDuration: 1.0) {
-                pendingBookmark = bookmark
-                showingOptions = true
-            }
     }
 
     /// Handles a ribbon dropped on another ribbon (REQ-BM-14):
