@@ -554,11 +554,16 @@ Multiple (KJV Gen 1:1-2):
   area's long-press Assign Bookmark keeps targeting the
   chapter.
 - **REQ-BM-14:** The bookmarks panel's list is rearrangeable by
-  drag and drop: pressing a labeled ribbon and dragging it
-  moves its bookmark — dropping on the top half of a ribbon
-  lands it before that ribbon, on the bottom half after it,
-  and dropping below the last ribbon moves it to the end; the
-  ribbon under the drag is outlined while it is targeted. The
+  dragging: pressing a labeled ribbon and dragging it
+  vertically moves its bookmark — the ribbons in between
+  shift to open the gap, releasing with the dragged ribbon's
+  center in the top half of a ribbon lands it before that
+  ribbon, in the bottom half after it, and dragging below
+  the last ribbon moves it to the end; the ribbon under the
+  drag is outlined while it is targeted. The drag is a
+  custom gesture, not the system drag-and-drop: the system
+  drag begins with a hold of its own and preempted the
+  hold menu (REQ-BM-6) on device. The
   stored order is the display order everywhere (panel, reader
   ribbons, Assign list), and a move persists like any other
   bookmark change (REQ-BM-7) but stamps no times
@@ -578,6 +583,13 @@ Multiple (KJV Gen 1:1-2):
   it never triggers the panel's rightward drag-to-dismiss,
   the vertical reorder drag (REQ-BM-14), or the hold menu
   (REQ-BM-6).
+- **REQ-BM-16:** The reading view's mini ribbons are as
+  tall as 1.5 times the reading text's line height,
+  computed from the user's reading font size (the serif
+  system font at that size), so they grow and shrink with
+  the reading font; their width is unchanged. (The
+  bookmarks panel's labeled ribbons keep their fixed
+  52pt height.)
 ## 9. Two-level book/chapter picker
 
 - **REQ-PK-1:** The reader's top book menu opens a two-level picker sheet (not
