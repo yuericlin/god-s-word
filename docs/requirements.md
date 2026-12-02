@@ -563,7 +563,10 @@ Multiple (KJV Gen 1:1-2):
   drag is outlined while it is targeted. The drag is a
   custom gesture, not the system drag-and-drop: the system
   drag begins with a hold of its own and preempted the
-  hold menu (REQ-BM-6) on device. The
+  hold menu (REQ-BM-6) on device. The hold
+  itself is a simultaneous gesture: a long press competing
+  with the drag is not recognized until the drag fails at
+  touch-up, which kept the menu from appearing mid-hold. The
   stored order is the display order everywhere (panel, reader
   ribbons, Assign list), and a move persists like any other
   bookmark change (REQ-BM-7) but stamps no times
@@ -584,7 +587,7 @@ Multiple (KJV Gen 1:1-2):
   the vertical reorder drag (REQ-BM-14), or the hold menu
   (REQ-BM-6).
 - **REQ-BM-16:** The reading view's mini ribbons are as
-  tall as 1.5 times the reading text's line height,
+  tall as 2 times the reading text's line height,
   computed from the user's reading font size (the serif
   system font at that size), so they grow and shrink with
   the reading font; their width is unchanged. (The
