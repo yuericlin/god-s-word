@@ -112,8 +112,9 @@ Multiple (KJV Gen 1:1-2):
 
 ### Indicator
 - **REQ-NT-5:** A verse shows one blue flag (⚑, U+2691) per note covering
-  it, right after its verse number, drawn at the full reading size and
-  raised like the number, in
+  it, right after its verse number, drawn at 1.5 times the
+  reading size and bottom-aligned on the baseline (not
+  raised), in
   scope order: the book's note (at chapter 1 verse 1 only), the
   chapter's note (at verse 1 only), then the verse's own notes —
   one per note anchored at the verse (a verse can carry several,
