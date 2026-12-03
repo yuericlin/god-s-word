@@ -646,12 +646,17 @@ Multiple (KJV Gen 1:1-2):
   Current version, Sources, Read aloud and its Voice
   picker, Licenses, …) — carries a Done button in its
   top-right toolbar, like the root's. Done at any depth
-  dismisses Settings entirely and returns to the reading
-  view; Back still steps back one level. (A pushed page's
-  own dismiss() only pops one level in this stack, so the
-  pages call the root's dismiss action, carried in the
-  environment; pages also used as sheets elsewhere fall
-  back to their own dismiss.)
+  dismisses Settings entirely and returns to the view
+  that opened it; Back still steps back one level. (Done
+  does not use dismiss(): a pushed page's own dismiss()
+  only pops one level in this stack, and a stored root
+  DismissAction called from a pushed page resolves
+  against that page and pops it too — device-verified
+  Dec 2, 2026. Instead, the presenter hands Settings a
+  plain close action that switches off the state
+  presenting it, carried in the environment to every
+  page; pages also used as sheets elsewhere fall back
+  to their own dismiss.)
 
 ---
 

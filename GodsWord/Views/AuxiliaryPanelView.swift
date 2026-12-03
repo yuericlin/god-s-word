@@ -1966,7 +1966,7 @@ struct CommentaryModulePicker: View {
     @State private var showingDownload = false
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dismissSettings) private var dismissSettings
+    @Environment(\.closeSettings) private var closeSettings
     var body: some View {
         List {
             Section {
@@ -2032,7 +2032,7 @@ struct CommentaryModulePicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { (dismissSettings ?? dismiss)() }
+                Button("Done") { if let closeSettings { closeSettings() } else { dismiss() } }
             }
         }
         .onAppear { commentaries = CommentaryModule.allInstalled(in: store) }
@@ -2113,7 +2113,7 @@ struct StrongsFallbackPicker: View {
     @State private var versions: [BibleVersion] = []
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dismissSettings) private var dismissSettings
+    @Environment(\.closeSettings) private var closeSettings
     var body: some View {
         List {
             Section {
@@ -2162,7 +2162,7 @@ struct StrongsFallbackPicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { (dismissSettings ?? dismiss)() }
+                Button("Done") { if let closeSettings { closeSettings() } else { dismiss() } }
             }
         }
         .onAppear {
@@ -2184,7 +2184,7 @@ struct DictionarySettingsView: View {
     @State private var showingDownload = false
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dismissSettings) private var dismissSettings
+    @Environment(\.closeSettings) private var closeSettings
     var body: some View {
         List {
             choiceSection(
@@ -2209,7 +2209,7 @@ struct DictionarySettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { (dismissSettings ?? dismiss)() }
+                Button("Done") { if let closeSettings { closeSettings() } else { dismiss() } }
             }
         }
         .onAppear(perform: reload)

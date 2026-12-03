@@ -544,7 +544,7 @@ struct ReaderView: View {
             availableVersions = allLibraryVersions()
             adoptReimportedVersion()
         }) {
-            SettingsView(history: history)
+            SettingsView(history: history, onClose: { showingFullSettings = false })
         }
         .sheet(isPresented: $showingBookChapterPicker) {
             BookChapterPickerSheet(history: history) { t, b, c in
