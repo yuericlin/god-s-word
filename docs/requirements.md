@@ -1545,3 +1545,13 @@ Multiple (KJV Gen 1:1-2):
   leaving the page stops it. The button appears only
   when iOS has a voice for the version's language
   (REQ-RA-1).
+
+- **REQ-RA-10:** A reading in progress keeps playing
+  when the app moves to the background or the screen
+  locks: Info.plist declares the `audio` background
+  mode, and the speech audio session stays active for
+  the length of the reading. When the reading ends,
+  the session deactivates and the app suspends as
+  usual. (Without the declaration, iOS suspends the
+  app when the user switches away and the voice
+  stops — device report Dec 2, 2026.)

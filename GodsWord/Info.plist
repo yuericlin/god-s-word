@@ -35,6 +35,10 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<!-- Google Drive OAuth URL scheme is added here only when the iOS OAuth
 	     client exists (see README "Google Drive backup setup"). A placeholder
 	     scheme (com.googleusercontent.apps.YOUR_CLIENT_ID) fails App Store
