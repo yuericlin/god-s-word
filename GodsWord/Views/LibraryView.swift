@@ -110,7 +110,7 @@ struct LibraryView: View {
                 RepositoryView()
             }
             .sheet(isPresented: $showingSettings, onDismiss: refresh) {
-                SettingsView(history: history)
+                SettingsView(history: history, onClose: { showingSettings = false })
             }
             .sheet(isPresented: $addingSource, onDismiss: refresh) {
                 SourceEditView()

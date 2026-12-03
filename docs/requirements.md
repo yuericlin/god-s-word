@@ -112,8 +112,9 @@ Multiple (KJV Gen 1:1-2):
 
 ### Indicator
 - **REQ-NT-5:** A verse shows one blue flag (⚑, U+2691) per note covering
-  it, right after its verse number, drawn at the full reading size and
-  raised like the number, in
+  it, right after its verse number, drawn at 1.5 times the
+  reading size and bottom-aligned on the baseline (not
+  raised), in
   scope order: the book's note (at chapter 1 verse 1 only), the
   chapter's note (at verse 1 only), then the verse's own notes —
   one per note anchored at the verse (a verse can carry several,
@@ -460,8 +461,9 @@ Multiple (KJV Gen 1:1-2):
   a load-more control when there are more: a centered pill (capsule)
   button with a down chevron and no text label (VoiceOver announces
   "Load More"); each tap reveals the next 20 entries, until the whole
-  log is shown — a centered fleuron (❧) then marks the end of the
-  list in place of the pill. The log itself still keeps up to 100
+  log is shown — an end mark then stands in place of the pill:
+  ❧ END ❧ centered between two drawn hairlines that stretch
+  across the row. The log itself still keeps up to 100
   (REQ-HI-2).
 
 ---
@@ -646,12 +648,17 @@ Multiple (KJV Gen 1:1-2):
   Current version, Sources, Read aloud and its Voice
   picker, Licenses, …) — carries a Done button in its
   top-right toolbar, like the root's. Done at any depth
-  dismisses Settings entirely and returns to the reading
-  view; Back still steps back one level. (A pushed page's
-  own dismiss() only pops one level in this stack, so the
-  pages call the root's dismiss action, carried in the
-  environment; pages also used as sheets elsewhere fall
-  back to their own dismiss.)
+  dismisses Settings entirely and returns to the view
+  that opened it; Back still steps back one level. (Done
+  does not use dismiss(): a pushed page's own dismiss()
+  only pops one level in this stack, and a stored root
+  DismissAction called from a pushed page resolves
+  against that page and pops it too — device-verified
+  Dec 2, 2026. Instead, the presenter hands Settings a
+  plain close action that switches off the state
+  presenting it, carried in the environment to every
+  page; pages also used as sheets elsewhere fall back
+  to their own dismiss.)
 
 ---
 
@@ -890,7 +897,9 @@ Multiple (KJV Gen 1:1-2):
   tab header clears the log. Each entry renders on one line —
   book and chapter, every version read, and the earliest visit's
   date and time, nothing dropped — in the Highlights row format
-  (REQ-HL-4): blue text with the yellow bar, on the panel's
+  (REQ-HL-4) except its leading marker: blue text with a blue
+  `book` icon at the leading edge, not the yellow bar (the bar
+  belongs to Highlights rows), on the panel's
   background — the same background as every other mode.
 - **REQ-AP-12:** Module downloads (both "Add Bible" and
   "Add Commentary") show progress with a cancel button
@@ -1540,3 +1549,13 @@ Multiple (KJV Gen 1:1-2):
   leaving the page stops it. The button appears only
   when iOS has a voice for the version's language
   (REQ-RA-1).
+
+- **REQ-RA-10:** A reading in progress keeps playing
+  when the app moves to the background or the screen
+  locks: Info.plist declares the `audio` background
+  mode, and the speech audio session stays active for
+  the length of the reading. When the reading ends,
+  the session deactivates and the app suspends as
+  usual. (Without the declaration, iOS suspends the
+  app when the user switches away and the voice
+  stops — device report Dec 2, 2026.)

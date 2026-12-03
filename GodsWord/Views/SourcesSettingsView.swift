@@ -21,7 +21,7 @@ struct SourcesSettingsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dismissSettings) private var dismissSettings
+    @Environment(\.closeSettings) private var closeSettings
     var body: some View {
         List {
             Section {
@@ -102,7 +102,7 @@ struct SourcesSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { (dismissSettings ?? dismiss)() }
+                Button("Done") { if let closeSettings { closeSettings() } else { dismiss() } }
             }
         }
         .onAppear(perform: reload)
@@ -185,7 +185,7 @@ struct LanguagesSettingsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dismissSettings) private var dismissSettings
+    @Environment(\.closeSettings) private var closeSettings
     var body: some View {
         List {
             if selectedRows.isEmpty {
@@ -231,7 +231,7 @@ struct LanguagesSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { (dismissSettings ?? dismiss)() }
+                Button("Done") { if let closeSettings { closeSettings() } else { dismiss() } }
             }
         }
         .sheet(isPresented: $showingPicker) {
@@ -265,7 +265,7 @@ private struct LanguageRow: Identifiable {
 struct LanguageCatalogView: View {
     @EnvironmentObject private var personalData: PersonalData
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dismissSettings) private var dismissSettings
+    @Environment(\.closeSettings) private var closeSettings
     @State private var counts: [String: Int] = [:]
     @State private var loading = true
     @State private var loadFailed = false
@@ -334,7 +334,7 @@ struct LanguageCatalogView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { (dismissSettings ?? dismiss)() }
+                    Button("Done") { if let closeSettings { closeSettings() } else { dismiss() } }
                 }
             }
             .task { await load() }
