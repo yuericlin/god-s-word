@@ -292,7 +292,6 @@ struct SettingsView: View {
                     Button("Done") { if let onClose { onClose() } else { dismiss() } }
                 }
             }
-            .environment(\.closeSettings, onClose)
             .fileImporter(isPresented: $showingImporter,
                           allowedContentTypes: [.json, .zip],
                           allowsMultipleSelection: true) { result in
@@ -321,6 +320,11 @@ struct SettingsView: View {
                 Text("This replaces your text size, layout, reading positions, and installed-Bible list with the backup. Bible texts will be re-downloaded as needed.")
             }
         }
+        // On the NavigationStack itself, not the List: values set
+        // on the stack's root content do NOT reach pushed pages,
+        // which then read nil and fall back to their own dismiss
+        // (one-level pop — device report Dec 3, 2026).
+        .environment(\.closeSettings, onClose)
     }
 
     private var appVersion: String {
