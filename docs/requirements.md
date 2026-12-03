@@ -896,7 +896,9 @@ Multiple (KJV Gen 1:1-2):
   tab header clears the log. Each entry renders on one line —
   book and chapter, every version read, and the earliest visit's
   date and time, nothing dropped — in the Highlights row format
-  (REQ-HL-4): blue text with the yellow bar, on the panel's
+  (REQ-HL-4) except its leading marker: blue text with a blue
+  `book` icon at the leading edge, not the yellow bar (the bar
+  belongs to Highlights rows), on the panel's
   background — the same background as every other mode.
 - **REQ-AP-12:** Module downloads (both "Add Bible" and
   "Add Commentary") show progress with a cancel button

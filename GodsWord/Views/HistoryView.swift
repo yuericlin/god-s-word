@@ -4,7 +4,8 @@
 // latest 20 entries are listed first; a pill button (down chevron)
 // at the end reveals the next 20 at a time, and a fleuron (❧) marks
 // the end once the whole log is shown (REQ-HI-9). Each entry
-// renders on one line, in the Highlights row format (REQ-AP-11).
+// renders on one line, in the Highlights row format with a book
+// icon at its leading edge instead of the yellow bar (REQ-AP-11).
 
 import SwiftUI
 import SwordReader
@@ -30,10 +31,11 @@ struct HistoryView: View {
                     Button {
                         onSelect?(entry)
                     } label: {
-                        // One line per entry, built exactly like a
-                        // Highlights row: the yellow bar overlaid in
-                        // the text's leading padding, the row's own
-                        // hairline below, the List separator hidden
+                        // One line per entry, built like a
+                        // Highlights row but with a book icon in
+                        // the text's leading padding instead of
+                        // the yellow bar; the row's own hairline
+                        // below, the List separator hidden
                         // (REQ-AP-11).
                         VStack(alignment: .leading, spacing: 0) {
                             Text(Self.entryText(entry))
@@ -41,12 +43,11 @@ struct HistoryView: View {
                                 .foregroundStyle(.blue)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 14)
+                                .padding(.leading, 27)
                                 .overlay(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 2)
-                                        .fill(Color(red: 1.0, green: 0.9, blue: 0.0)
-                                            .opacity(0.65))
-                                        .frame(width: 4, height: 22)
+                                    Image(systemName: "book")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.blue)
                                 }
                                 .padding(.bottom, 11)
                             Rectangle()
