@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 /// fall back to their own dismiss when no close action
 /// is set.
 private struct CloseSettingsKey: EnvironmentKey {
-    static let defaultValue: (() -> Void)? = nil
+    nonisolated(unsafe) static let defaultValue: (() -> Void)? = nil
 }
 
 extension EnvironmentValues {
