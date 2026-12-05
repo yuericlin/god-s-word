@@ -9,16 +9,44 @@ import Foundation
 /// the voice language for a Bible version.
 public enum SpeechText {
 
-    /// One verse's speakable text. The verse number is not part
-    /// of the text (REQ-RA-3).
+    /// One speakable part of a chapter (REQ-RA-3): the text
+    /// between two punctuation joints, cut from the chapter's
+    /// verse stream. The verse number is not part of the text.
     public struct Utterance: Equatable {
+        /// The pause that follows a part: a short breath
+        /// after a phrase joint, the reader's own pause after
+        /// a sentence end.
+        public enum Pause: Equatable {
+            case breath, sentence
+        }
+        /// The verse the part starts in.
         public let verse: Int
         public let text: String
-        public init(verse: Int, text: String) {
+        public let pause: Pause
+        public init(verse: Int, text: String,
+                    pause: Pause = .sentence) {
             self.verse = verse
             self.text = text
+            self.pause = pause
         }
     }
+
+    /// The fixed breath after a phrase joint (REQ-RA-3):
+    /// long enough to mark the joint, short enough to keep
+    /// the sentence whole in the ear.
+    public static let breathPause: TimeInterval = 0.2
+
+    /// Punctuation ending a phrase: a part cut here is
+    /// followed by a breath.
+    private static let phraseJoints: Set<Character> = [
+        "，", "、", "；", "：", ",", ";", ":",
+    ]
+
+    /// Punctuation ending a sentence: a part cut here is
+    /// followed by the reader's pause.
+    private static let sentenceJoints: Set<Character> = [
+        "。", "！", "？", ".", "!", "?",
+    ]
 
     /// Cleans one verse's plain text for speech: section-heading
     /// pilcrows (¶) are dropped and whitespace runs collapse to
@@ -30,17 +58,92 @@ public enum SpeechText {
             .joined(separator: " ")
     }
 
-    /// The chapter's utterances from `startingVerse` on (or from
-    /// the first verse when nil), in verse order, skipping
-    /// verses whose cleaned text is empty.
+    /// The chapter's speakable parts from `startingVerse` on
+    /// (or from the first verse when nil), cut under
+    /// REQ-RA-3: the verses form one stream — a sentence
+    /// running across a verse boundary is cut as one
+    /// sentence — and the stream is cut at its punctuation
+    /// joints. A phrase joint (，、；：, ; :) ends a part
+    /// followed by a breath; a sentence end (。！？. ! ?)
+    /// ends a part followed by the reader's pause. A part
+    /// never cuts where the punctuation does not separate,
+    /// so a tight word group is never split. Verses whose
+    /// cleaned text is empty are skipped.
     public static func utterances(
         verses: [(verse: Int, text: String)], startingVerse: Int?
     ) -> [Utterance] {
-        verses
+        let stream = verses
             .filter { startingVerse == nil || $0.verse >= startingVerse! }
             .sorted { $0.verse < $1.verse }
-            .map { Utterance(verse: $0.verse, text: cleaned($0.text)) }
+            .map { (verse: $0.verse, text: cleaned($0.text)) }
             .filter { !$0.text.isEmpty }
+        // Join the verses into one stream, remembering where
+        // each verse's text begins so a part can name the
+        // verse it starts in.
+        var joined = ""
+        var verseStarts: [(offset: Int, verse: Int)] = []
+        for entry in stream {
+            if !joined.isEmpty { joined += " " }
+            verseStarts.append((offset: joined.count, verse: entry.verse))
+            joined += entry.text
+        }
+        let chars = Array(joined)
+        func verse(at index: Int) -> Int {
+            var v = verseStarts.first?.verse ?? 0
+            for s in verseStarts {
+                if s.offset <= index { v = s.verse } else { break }
+            }
+            return v
+        }
+        var parts: [Utterance] = []
+        var partStart = 0
+        /// Emits the slice from `partStart` to `end` as one
+        /// part. Returns false only when the slice is left in
+        /// place to ride on the next part (see below), so the
+        /// caller keeps `partStart` where it is.
+        @discardableResult
+        func emit(end: Int, pause: Utterance.Pause) -> Bool {
+            let text = String(chars[partStart..<end])
+                .trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { return true }
+            // A slice with no letter or number (a closing
+            // quote or bracket stranded by a cut) is not
+            // spoken on its own: it rides on the part before
+            // it, or — at the very start, when there is no
+            // part yet — on the part that follows.
+            guard text.contains(where: { $0.isLetter || $0.isNumber })
+            else {
+                if let last = parts.indices.last {
+                    parts[last] = Utterance(
+                        verse: parts[last].verse,
+                        text: parts[last].text + text,
+                        pause: parts[last].pause)
+                    return true
+                }
+                return false
+            }
+            var first = partStart
+            while first < end, chars[first] == " " { first += 1 }
+            parts.append(Utterance(verse: verse(at: first),
+                                   text: text, pause: pause))
+            return true
+        }
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if sentenceJoints.contains(c) {
+                if emit(end: i + 1, pause: .sentence) {
+                    partStart = i + 1
+                }
+            } else if phraseJoints.contains(c) {
+                if emit(end: i + 1, pause: .breath) {
+                    partStart = i + 1
+                }
+            }
+            i += 1
+        }
+        emit(end: chars.count, pause: .sentence)
+        return parts
     }
 
     /// ISO 639-2 codes some SWORD modules still carry in their
