@@ -1040,7 +1040,7 @@ struct ReadAloudSettingsView: View {
                             .monospacedDigit()
                     }
                     HStack {
-                        Text("Pause between verses")
+                        Text("Pause between sentences")
                         Slider(value: style.pauseSeconds,
                                in: 0...2, step: 0.1)
                         Text(style.wrappedValue.pauseSeconds == 0

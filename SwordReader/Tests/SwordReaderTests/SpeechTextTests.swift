@@ -16,19 +16,99 @@ final class SpeechTextTests: XCTestCase {
     /// Utterances carry no verse numbers, start at the start
     /// verse, stay in verse order, and skip empty verses.
     func testUtterances() {
-        let verses = [(verse: 3, text: "third"),
-                      (verse: 1, text: "first"),
+        let verses = [(verse: 3, text: "Third."),
+                      (verse: 1, text: "First."),
                       (verse: 2, text: "¶"),
-                      (verse: 4, text: "fourth")]
+                      (verse: 4, text: "Fourth.")]
         XCTAssertEqual(
             SpeechText.utterances(verses: verses, startingVerse: nil),
-            [SpeechText.Utterance(verse: 1, text: "first"),
-             SpeechText.Utterance(verse: 3, text: "third"),
-             SpeechText.Utterance(verse: 4, text: "fourth")])
+            [SpeechText.Utterance(verse: 1, text: "First."),
+             SpeechText.Utterance(verse: 3, text: "Third."),
+             SpeechText.Utterance(verse: 4, text: "Fourth.")])
         XCTAssertEqual(
             SpeechText.utterances(verses: verses, startingVerse: 3),
-            [SpeechText.Utterance(verse: 3, text: "third"),
-             SpeechText.Utterance(verse: 4, text: "fourth")])
+            [SpeechText.Utterance(verse: 3, text: "Third."),
+             SpeechText.Utterance(verse: 4, text: "Fourth.")])
+    }
+
+    /// Phrase joints end a part followed by a breath; the
+    /// sentence end takes the reader's pause (REQ-RA-3).
+    func testPartsCutAtPhraseJoints() {
+        let verses = [(verse: 16, text: "For God so loved the world, "
+                      + "that He gave His only begotten Son, "
+                      + "that whoever believes in Him should not perish.")]
+        XCTAssertEqual(
+            SpeechText.utterances(verses: verses, startingVerse: nil),
+            [SpeechText.Utterance(verse: 16,
+                                  text: "For God so loved the world,",
+                                  pause: .breath),
+             SpeechText.Utterance(verse: 16,
+                                  text: "that He gave His only begotten Son,",
+                                  pause: .breath),
+             SpeechText.Utterance(
+                verse: 16,
+                text: "that whoever believes in Him should not perish.",
+                pause: .sentence)])
+    }
+
+    /// A sentence running across a verse boundary is cut as
+    /// one sentence: no part boundary is forced where the
+    /// verse changes (REQ-RA-3, the Ephesians 2:8-9 shape).
+    func testSentenceRunsAcrossVerses() {
+        let verses = [
+            (verse: 8, text: "For by grace you have been saved "
+             + "through faith, and that not of yourselves; "
+             + "it is the gift of God,"),
+            (verse: 9, text: "not of works, lest anyone should boast."),
+        ]
+        XCTAssertEqual(
+            SpeechText.utterances(verses: verses, startingVerse: nil),
+            [SpeechText.Utterance(
+                verse: 8,
+                text: "For by grace you have been saved through faith,",
+                pause: .breath),
+             SpeechText.Utterance(verse: 8,
+                                  text: "and that not of yourselves;",
+                                  pause: .breath),
+             SpeechText.Utterance(verse: 8,
+                                  text: "it is the gift of God,",
+                                  pause: .breath),
+             SpeechText.Utterance(verse: 9,
+                                  text: "not of works,",
+                                  pause: .breath),
+             SpeechText.Utterance(verse: 9,
+                                  text: "lest anyone should boast.",
+                                  pause: .sentence)])
+    }
+
+    /// Chinese punctuation cuts the same way: ， takes a
+    /// breath, 。 takes the reader's pause (REQ-RA-3).
+    func testChinesePhraseJoints() {
+        let verses = [(verse: 16, text: "神爱世人，甚至将他的独生子赐给他们，"
+                      + "叫一切信他的，不至灭亡，反得永生。")]
+        XCTAssertEqual(
+            SpeechText.utterances(verses: verses, startingVerse: nil),
+            [SpeechText.Utterance(verse: 16, text: "神爱世人，",
+                                  pause: .breath),
+             SpeechText.Utterance(verse: 16, text: "甚至将他的独生子赐给他们，",
+                                  pause: .breath),
+             SpeechText.Utterance(verse: 16, text: "叫一切信他的，",
+                                  pause: .breath),
+             SpeechText.Utterance(verse: 16, text: "不至灭亡，",
+                                  pause: .breath),
+             SpeechText.Utterance(verse: 16, text: "反得永生。",
+                                  pause: .sentence)])
+    }
+
+    /// A closing quote stranded by a cut is not spoken on its
+    /// own: it rides on the part that follows it (REQ-RA-3).
+    func testStrandedQuoteRidesOnTheNextPart() {
+        let verses = [(verse: 1, text: "The word was \"life.\""),
+                      (verse: 2, text: "It remains.")]
+        XCTAssertEqual(
+            SpeechText.utterances(verses: verses, startingVerse: nil),
+            [SpeechText.Utterance(verse: 1, text: "The word was \"life."),
+             SpeechText.Utterance(verse: 1, text: "\" It remains.")])
     }
 
     /// Language codes normalize to their primary subtag,

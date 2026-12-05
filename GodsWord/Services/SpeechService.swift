@@ -69,7 +69,8 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     /// (or the first verse when nil), in the voice the style
     /// settings choose for `language` (REQ-RA-7/RA-8), at the
     /// settings' speed with the settings' pause between
-    /// verses. The style is captured now: changing it
+    /// sentences and a short breath at phrase joints
+    /// (REQ-RA-3). The style is captured now: changing it
     /// mid-reading applies to the next reading. With
     /// `repeatChapter` the reading starts over each time it
     /// finishes, until stopped (REQ-RA-6). No-op when no
@@ -165,7 +166,9 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Queues a reading's utterances at its captured voice,
-    /// rate and pause (REQ-RA-7).
+    /// rate and pauses (REQ-RA-7): the settings' pause after
+    /// a sentence end, the fixed breath after a phrase joint
+    /// (REQ-RA-3).
     private func enqueue(
         _ reading: (utterances: [SpeechText.Utterance],
                     voiceID: String, rate: Float,
@@ -178,7 +181,9 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
             let utterance = AVSpeechUtterance(string: u.text)
             utterance.voice = voice
             utterance.rate = reading.rate
-            utterance.postUtteranceDelay = reading.pause
+            utterance.postUtteranceDelay =
+                u.pause == .sentence ? reading.pause
+                                     : SpeechText.breathPause
             synthesizer.speak(utterance)
         }
         state = .speaking

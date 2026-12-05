@@ -1490,10 +1490,17 @@ Multiple (KJV Gen 1:1-2):
   verse text, from verse 1 — or from the first selected verse
   when verses are selected. Verse numbers are not spoken,
   and Strong's numbers and section-heading pilcrows (¶)
-  never reach the synthesizer.
+  never reach the synthesizer. The verses are spoken as
+  one stream, cut at the text's punctuation joints: a
+  phrase joint (，、；： and , ; :) ends a part followed
+  by a short breath (0.2 seconds); a sentence end
+  (。！？ and . ! ?) ends a part followed by the pause
+  of REQ-RA-7. A sentence running across a verse boundary
+  is cut as one sentence, and no part cuts inside a word
+  group the punctuation does not separate.
 - **REQ-RA-4:** The voice matches the version's language
   (Chinese prefers the mainland zh-CN voice), chosen under
-  REQ-RA-8; the rate and the pause between verses follow
+  REQ-RA-8; the rate and the pause between sentences follow
   REQ-RA-7.
 - **REQ-RA-5:** States: idle shows speaker.wave.3 (outline);
   while speaking, pause and stop buttons take its place;
@@ -1516,7 +1523,9 @@ Multiple (KJV Gen 1:1-2):
   the app's default is itself one of the two, Male), a
   Speed slider
   (50–150% of the iOS default rate) and a Pause between
-  verses slider (0–2 seconds). Every language keeps its
+  sentences slider (0–2 seconds — the pause after a
+  sentence end; phrase joints take the fixed breath of
+  REQ-RA-3). Every language keeps its
   own style — the style of each language of a version the
   user has read is remembered — and a language with no
   remembered style starts from the defaults (Male, 78%,
