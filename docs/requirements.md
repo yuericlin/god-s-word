@@ -632,6 +632,8 @@ Multiple (KJV Gen 1:1-2):
   unaffected. Private JSON versions carry a heading as a "¶…¶"
   prefix on the verse string (a private-version convention) and are
   treated exactly the same way; the pilcrow markers never render.
+  Preverse titles of type "scope" are speaker labels, not
+  headings (REQ-RS-8).
 - **REQ-RS-6:** Verse text is whitespace-sanitized for display in
   every version and mode (`OsisPlain.sanitized`, applied at the
   end of `plainText` and to private-version text on load):
@@ -659,6 +661,26 @@ Multiple (KJV Gen 1:1-2):
   presenting it, carried in the environment to every
   page; pages also used as sheets elsewhere fall back
   to their own dismiss.)
+- **REQ-RS-8:** A speaker label a version prints before a
+  speech — an OSIS preverse title of type "scope" (NASB's
+  "The Groom", "The Bride", "The Chorus" in the Song; the
+  same marker carries the Psalms' book divisions, "BOOK 3"
+  and kin) — renders inline at the head of the speech it
+  names, gray and italic in the reading serif, the words
+  exactly as the version provides them, in both plain and
+  Strong's renderings and in the parallel and reference
+  renderings. It is not a section heading (REQ-RS-5 takes
+  only type section/subsection titles) and no longer
+  appears as ordinary verse text. A label stored at the
+  tail of the preceding verse's entry belongs to the verse
+  whose speech follows it, across chapter and book
+  boundaries. Private JSON versions carry a label as a
+  second "¶…¶" prefix segment on the verse string (after
+  the heading segment); in the Song of Solomon a lone
+  "¶…¶" segment is the label too, except on the book's
+  opening verse, which carries the book's title as its
+  heading. Labels are apparatus: read aloud does not speak
+  them and copying a verse does not include them.
 
 ---
 

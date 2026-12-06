@@ -59,6 +59,45 @@ public struct PrivateBible: Codable, Sendable {
         return (heading, rest)
     }
 
+    /// Splits a verse string into its section heading, its
+    /// speaker label, and the remaining verse text (REQ-RS-5,
+    /// REQ-RS-8). A verse string may open with up to two "¶…¶"
+    /// segments: with two, the first is the section heading and
+    /// the second the speaker label (in the Song, a title
+    /// followed by the speaker's name; Psalm 119:1's stanza
+    /// letter rides the same slot). With one, it is the
+    /// heading — unless `singleSegmentIsLabel`, the caller's
+    /// word that this book's lone segments are speaker labels
+    /// (the Song, away from its first verse: a lone segment
+    /// there names the speaker, while the book's opening verse
+    /// carries its title). Strings without the marker pair
+    /// return (nil, nil, the string unchanged).
+    public static func splitPreamble(_ text: String,
+                                     singleSegmentIsLabel: Bool)
+        -> (heading: String?, label: String?, text: String)
+    {
+        var segments: [String] = []
+        var rest = text
+        while segments.count < 2, rest.hasPrefix("¶"),
+              let close = rest.dropFirst().firstIndex(of: "¶") {
+            let segment = rest[rest.index(after: rest.startIndex) ..< close]
+                .trimmingCharacters(in: .whitespaces)
+            let tail = rest[rest.index(after: close)...]
+                .trimmingCharacters(in: .whitespaces)
+            guard !segment.isEmpty, !tail.isEmpty else { break }
+            segments.append(segment)
+            rest = tail
+        }
+        guard !segments.isEmpty else { return (nil, nil, text) }
+        if segments.count == 2 {
+            return (segments[0], segments[1], rest)
+        }
+        if singleSegmentIsLabel {
+            return (nil, segments[0], rest)
+        }
+        return (segments[0], nil, rest)
+    }
+
     /// All verse texts for a chapter (1-based). Nil if out of range.
     public func chapter(book: Int, chapter: Int) -> [String]? {
         guard book >= 1, book <= books.count else { return nil }

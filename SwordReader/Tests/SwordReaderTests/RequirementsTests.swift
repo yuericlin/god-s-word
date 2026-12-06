@@ -1492,6 +1492,165 @@ final class SectionHeadingRequirementsTests: XCTestCase {
     }
 }
 
+// MARK: - REQ-RS-8: speaker labels
+
+final class SpeakerLabelRequirementsTests: XCTestCase {
+    // NASB's Song 5:1 entry shape: a preverse block holding the
+    // section title and the scope (speaker) title side by side,
+    // the verse text, and the NEXT verse's scope title stored
+    // at this entry's tail.
+    private let song5_1 = """
+        <div type="x-milestone" subType="x-preverse" sID="pv1179"/><title subType="x-preverse" type="section">The Torment of Separation</title> <title subType="x-preverse" type="scope">The Groom</title> <div type="x-milestone" subType="x-preverse" eID="pv1179"/>“I have come into my garden, my sister, my bride.” <title subType="x-preverse" type="scope">The Bride</title>
+        """
+
+    func testScopeTitleIsNotASectionHeading() {
+        XCTAssertEqual(OsisPlain.sectionTitle(from: song5_1), "The Torment of Separation")
+    }
+
+    func testSpeakerLabelsExtractedWithOffsets() {
+        let text = OsisPlain.plainText(from: OsisPlain.removingSpeakerLabels(
+            OsisPlain.removingSectionTitles(song5_1)))
+        XCTAssertEqual(text, "“I have come into my garden, my sister, my bride.”")
+        // "The Groom" heads this verse; "The Bride" sat after
+        // its text and heads the next verse's speech.
+        XCTAssertEqual(OsisPlain.speakerLabels(from: song5_1), [
+            SpeakerLabel(offset: 0, text: "The Groom"),
+            SpeakerLabel(offset: text.count, text: "The Bride"),
+        ])
+    }
+
+    func testSpeakerLabelsRemovedFromVerseText() {
+        let cleaned = OsisPlain.plainText(from: OsisPlain.removingSpeakerLabels(
+            OsisPlain.removingSectionTitles(song5_1)))
+        XCTAssertFalse(cleaned.contains("The Groom"))
+        XCTAssertFalse(cleaned.contains("The Bride"))
+    }
+
+    func testMidVerseSpeakerLabelOffset() {
+        // A speaker change inside a verse: the label sits
+        // between the two speeches, and its offset points at
+        // the speech that follows it.
+        let raw = "He answered, <title subType=\"x-preverse\" type=\"scope\">The Bride</title> “I am yours.”"
+        let text = OsisPlain.plainText(from: OsisPlain.removingSpeakerLabels(raw))
+        XCTAssertEqual(text, "He answered, “I am yours.”")
+        XCTAssertEqual(OsisPlain.speakerLabels(from: raw),
+                       [SpeakerLabel(offset: 13, text: "The Bride")])
+    }
+
+    // Private versions: two leading "¶…¶" segments are the
+    // heading and the label, in that order.
+    func testPrivateTwoSegmentsAreHeadingAndLabel() {
+        let split = PrivateBible.splitPreamble(
+            "¶A Section Title¶ ¶The Speaker¶ The verse text.",
+            singleSegmentIsLabel: false)
+        XCTAssertEqual(split.heading, "A Section Title")
+        XCTAssertEqual(split.label, "The Speaker")
+        XCTAssertEqual(split.text, "The verse text.")
+    }
+
+    func testPrivateLoneSegmentIsLabelWhenAllowed() {
+        let split = PrivateBible.splitPreamble(
+            "¶The Speaker¶ The verse text.", singleSegmentIsLabel: true)
+        XCTAssertNil(split.heading)
+        XCTAssertEqual(split.label, "The Speaker")
+        XCTAssertEqual(split.text, "The verse text.")
+    }
+
+    func testPrivateLoneSegmentIsHeadingWhenNotAllowed() {
+        let split = PrivateBible.splitPreamble(
+            "¶A Section Title¶ The verse text.", singleSegmentIsLabel: false)
+        XCTAssertEqual(split.heading, "A Section Title")
+        XCTAssertNil(split.label)
+        XCTAssertEqual(split.text, "The verse text.")
+    }
+
+    func testPrivateNoSegmentsUnchanged() {
+        let split = PrivateBible.splitPreamble("Plain text.",
+                                               singleSegmentIsLabel: true)
+        XCTAssertNil(split.heading)
+        XCTAssertNil(split.label)
+        XCTAssertEqual(split.text, "Plain text.")
+    }
+
+    /// A zlib stream holding `data` in one stored block.
+    private func storedZlib(_ data: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = [0x78, 0x01, 0x01]
+        let len = UInt16(data.count)
+        out += [UInt8(len & 0xff), UInt8(len >> 8)]
+        let nlen = ~len
+        out += [UInt8(nlen & 0xff), UInt8(nlen >> 8)]
+        out += data
+        var a: UInt32 = 1, b: UInt32 = 0
+        for byte in data { a = (a + UInt32(byte)) % 65521; b = (b + a) % 65521 }
+        let adler = (b << 16) | a
+        out += [UInt8(adler >> 24), UInt8((adler >> 16) & 0xff),
+                UInt8((adler >> 8) & 0xff), UInt8(adler & 0xff)]
+        return out
+    }
+
+    private func u32le(_ v: UInt32) -> [UInt8] {
+        [UInt8(v & 0xff), UInt8((v >> 8) & 0xff),
+         UInt8((v >> 16) & 0xff), UInt8((v >> 24) & 0xff)]
+    }
+
+    private func u16le(_ v: UInt16) -> [UInt8] {
+        [UInt8(v & 0xff), UInt8(v >> 8)]
+    }
+
+    /// A synthetic module whose OT block 0 holds the given
+    /// entries back to back, indexed at the given testament
+    /// indices (Genesis 1:1 is index 4 in the classic format).
+    private func makeModule(entries: [(index: Int, raw: String)]) throws -> SwordModule {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spk-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var block = [UInt8]()
+        var bzv = [UInt8](repeating: 0, count: 24_115 * 10)
+        for entry in entries {
+            let bytes = [UInt8](entry.raw.utf8)
+            let o = entry.index * 10
+            bzv.replaceSubrange(o ..< o + 4, with: u32le(0))
+            bzv.replaceSubrange(o + 4 ..< o + 8, with: u32le(UInt32(block.count)))
+            bzv.replaceSubrange(o + 8 ..< o + 10, with: u16le(UInt16(bytes.count)))
+            block += bytes
+        }
+        let stream = storedZlib(block)
+        try Data(bzv).write(to: dir.appendingPathComponent("ot.bzv"))
+        try Data(u32le(0) + u32le(UInt32(stream.count)) + u32le(UInt32(block.count)))
+            .write(to: dir.appendingPathComponent("ot.bzs"))
+        try Data(stream).write(to: dir.appendingPathComponent("ot.bzz"))
+        return try SwordModule(moduleDir: dir, versification: .kjv)
+    }
+
+    // End to end through SwordModule: a label at an entry's
+    // tail is attributed to the next verse, and labels leave
+    // the verse text.
+    func testModuleAttributesTrailingLabelToNextVerse() throws {
+        let module = try makeModule(entries: [
+            (4, "<title subType=\"x-preverse\" type=\"scope\">The Groom</title> First verse text. <title subType=\"x-preverse\" type=\"scope\">The Bride</title>"),
+            (5, "Second verse text."),
+        ])
+        XCTAssertEqual(module.verse(testament: 1, book: 1, chapter: 1, verse: 1),
+                       "First verse text.")
+        XCTAssertEqual(module.chapterSpeakerLabels(testament: 1, book: 1, chapter: 1),
+                       [1: [SpeakerLabel(offset: 0, text: "The Groom")],
+                        2: [SpeakerLabel(offset: 0, text: "The Bride")]])
+    }
+
+    // A label trailing the last verse of a chapter heads the
+    // next chapter's first verse (the Psalms' "BOOK 3" shape).
+    func testModuleCarriesLabelAcrossChapterBoundary() throws {
+        let module = try makeModule(entries: [
+            (34, "Last verse text. <title subType=\"x-preverse\" type=\"scope\">The Chorus</title>"),
+            (36, "Next chapter text."),
+        ])
+        XCTAssertEqual(module.chapterSpeakerLabels(testament: 1, book: 1, chapter: 1),
+                       [:])
+        XCTAssertEqual(module.chapterSpeakerLabels(testament: 1, book: 1, chapter: 2),
+                       [1: [SpeakerLabel(offset: 0, text: "The Chorus")]])
+    }
+}
+
 // MARK: - REQ-AP-17: raw drivers (RawCom)
 
 final class RawComRequirementsTests: XCTestCase {

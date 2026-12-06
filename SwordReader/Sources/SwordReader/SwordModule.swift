@@ -264,10 +264,13 @@ public final class SwordModule: @unchecked Sendable {
 
     /// Plain-text verse for display. A section heading the entry
     /// carries (REQ-RS-5) is not part of the verse text — read it
-    /// via `heading(...)` / `chapterHeadings(...)`.
+    /// via `heading(...)` / `chapterHeadings(...)` — and neither
+    /// is a speaker label (REQ-RS-8), read via
+    /// `chapterSpeakerLabels(...)`.
     public func verse(testament: Int, book: Int, chapter: Int, verse: Int) -> String? {
         rawVerse(testament: testament, book: book, chapter: chapter, verse: verse)
-            .map { OsisPlain.plainText(from: OsisPlain.removingSectionTitles($0)) }
+            .map { OsisPlain.plainText(
+                from: OsisPlain.removingSpeakerLabels(OsisPlain.removingSectionTitles($0))) }
     }
 
     /// The section heading ("subtitle") printed before this verse,
@@ -287,6 +290,78 @@ public final class SwordModule: @unchecked Sendable {
             if let h = heading(testament: testament, book: book, chapter: chapter, verse: v) {
                 out[v] = h
             }
+        }
+        return out
+    }
+
+    /// The speaker labels of one verse's entry (REQ-RS-8), in
+    /// entry order — including a label stored at the entry's
+    /// tail, which names the NEXT verse's speech and carries an
+    /// offset equal to the verse text's length.
+    public func verseSpeakerLabels(testament: Int, book: Int, chapter: Int, verse: Int)
+        -> [SpeakerLabel]
+    {
+        rawVerse(testament: testament, book: book, chapter: chapter, verse: verse)
+            .map { OsisPlain.speakerLabels(from: $0) } ?? []
+    }
+
+    /// All speaker labels of a chapter, keyed by the verse
+    /// whose speech they head (REQ-RS-8). A label stored at an
+    /// entry's tail names the following verse's speech, so it
+    /// is attributed to the next verse — across the chapter
+    /// boundary too: the chapter's first verse inherits any
+    /// label trailing the previous chapter's (or book's) last
+    /// entry.
+    public func chapterSpeakerLabels(testament: Int, book: Int, chapter: Int)
+        -> [Int: [SpeakerLabel]]
+    {
+        guard let count = versification.verseCount(testament: testament, book: book, chapter: chapter)
+        else { return [:] }
+        var pending: [SpeakerLabel] = []
+        // The entry before this chapter's first verse: the
+        // previous chapter's last verse, or the previous book's
+        // last verse of its last chapter at a book boundary.
+        let previous: (book: Int, chapter: Int, verse: Int)?
+        if chapter > 1 {
+            previous = versification.verseCount(testament: testament, book: book,
+                                                chapter: chapter - 1)
+                .map { (book: book, chapter: chapter - 1, verse: $0) }
+        } else if book > 1,
+                  let chapters = versification.book(testament: testament,
+                                                    book: book - 1)?.chapters,
+                  chapters > 0 {
+            previous = versification.verseCount(testament: testament, book: book - 1,
+                                                chapter: chapters)
+                .map { (book: book - 1, chapter: chapters, verse: $0) }
+        } else {
+            previous = nil
+        }
+        if let p = previous,
+           let raw = rawVerse(testament: testament, book: p.book,
+                              chapter: p.chapter, verse: p.verse) {
+            let textLength = verse(testament: testament, book: p.book,
+                                   chapter: p.chapter, verse: p.verse)?.count ?? 0
+            pending = OsisPlain.speakerLabels(from: raw)
+                .filter { $0.offset > 0 && $0.offset >= textLength }
+                .map { SpeakerLabel(offset: 0, text: $0.text) }
+        }
+        var out = [Int: [SpeakerLabel]]()
+        for v in 1 ... count {
+            guard let raw = rawVerse(testament: testament, book: book,
+                                     chapter: chapter, verse: v)
+            else { continue }
+            let textLength = verse(testament: testament, book: book,
+                                   chapter: chapter, verse: v)?.count ?? 0
+            var mine = pending
+            pending = []
+            for label in OsisPlain.speakerLabels(from: raw) {
+                if label.offset > 0, label.offset >= textLength {
+                    pending.append(SpeakerLabel(offset: 0, text: label.text))
+                } else {
+                    mine.append(label)
+                }
+            }
+            if !mine.isEmpty { out[v] = mine }
         }
         return out
     }
@@ -327,11 +402,13 @@ public final class SwordModule: @unchecked Sendable {
     }
 
     /// Word tokens with Strong's numbers for one verse, or nil when the
-    /// module has no entry for the verse. Section headings are excluded
-    /// from the tokens, as in `verse(...)` (REQ-RS-5).
+    /// module has no entry for the verse. Section headings and
+    /// speaker labels are excluded from the tokens, as in
+    /// `verse(...)` (REQ-RS-5, REQ-RS-8).
     public func verseTokens(testament: Int, book: Int, chapter: Int, verse: Int) -> [WordToken]? {
         rawVerse(testament: testament, book: book, chapter: chapter, verse: verse)
-            .map { OsisTokens.tokensWithStrongs(from: OsisPlain.removingSectionTitles($0)) }
+            .map { OsisTokens.tokensWithStrongs(
+                from: OsisPlain.removingSpeakerLabels(OsisPlain.removingSectionTitles($0))) }
     }
 
     /// All verses of a chapter as (verseNumber, word tokens), skipping empty entries.
@@ -357,7 +434,8 @@ public final class SwordModule: @unchecked Sendable {
         -> [(start: Int, end: Int)]
     {
         rawVerse(testament: testament, book: book, chapter: chapter, verse: verse)
-            .map { OsisRedLetter.jesusSpans(in: OsisPlain.removingSectionTitles($0)) } ?? []
+            .map { OsisRedLetter.jesusSpans(
+                in: OsisPlain.removingSpeakerLabels(OsisPlain.removingSectionTitles($0))) } ?? []
     }
 
     /// Jesus-speech spans for a whole chapter, keyed by verse number
@@ -379,7 +457,8 @@ public final class SwordModule: @unchecked Sendable {
     /// module markup (REQ-RL-1); otherwise like `verseTokens`.
     public func verseTokensWithJesus(testament: Int, book: Int, chapter: Int, verse: Int) -> [WordToken]? {
         rawVerse(testament: testament, book: book, chapter: chapter, verse: verse)
-            .map { OsisTokens.tokensWithStrongsAndJesus(from: OsisPlain.removingSectionTitles($0)) }
+            .map { OsisTokens.tokensWithStrongsAndJesus(
+                from: OsisPlain.removingSpeakerLabels(OsisPlain.removingSectionTitles($0))) }
     }
 
     /// All verses of a chapter as (verseNumber, word tokens with

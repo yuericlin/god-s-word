@@ -7,6 +7,24 @@
 
 import Foundation
 
+/// One speaker label found in a verse entry (REQ-RS-8): the
+/// label's text, shown exactly as the version provides it, and
+/// the character offset in the verse's plain text (section and
+/// scope titles removed) at which the label belongs — the head
+/// of the speech it names. An offset equal to the text's length
+/// means the label sat after the verse's text: it names the
+/// NEXT verse's speech (the module stores it at this entry's
+/// tail, marked x-preverse), and the chapter-level reader
+/// (`SwordModule.chapterSpeakerLabels`) attributes it there.
+public struct SpeakerLabel: Equatable, Sendable {
+    public let offset: Int
+    public let text: String
+    public init(offset: Int, text: String) {
+        self.offset = offset
+        self.text = text
+    }
+}
+
 public enum OsisPlain {
     public static func plainText(from osis: String) -> String {
         let withoutNotes = removeNotes(osis)
@@ -204,6 +222,61 @@ public enum OsisPlain {
             cursor = el.range.upperBound
         }
         out += osis[cursor...]
+        return out
+    }
+
+    /// True for a preverse scope title — the module's own marker
+    /// for a speaker label (NASB's "The Groom", "The Bride",
+    /// "The Chorus" in the Song; the same marker carries the
+    /// Psalms' book divisions, "BOOK 3" and kin). Canonical
+    /// titles are scripture text, never labels.
+    private static func isScopeTitle(_ attrs: String) -> Bool {
+        let a = attrs.lowercased()
+        guard a.contains("x-preverse"), !a.contains("canonical=\"true\"") else { return false }
+        return a.contains("type=\"scope\"")
+    }
+
+    /// The entry with its speaker labels removed, so a label
+    /// does not also appear inline in the verse text (REQ-RS-8).
+    /// Everything else — including canonical psalm titles — is
+    /// untouched.
+    public static func removingSpeakerLabels(_ osis: String) -> String {
+        let scopes = titleElements(in: osis).filter { isScopeTitle($0.attrs) }
+        guard !scopes.isEmpty else { return osis }
+        var out = ""
+        var cursor = osis.startIndex
+        for el in scopes {
+            out += osis[cursor ..< el.range.lowerBound]
+            cursor = el.range.upperBound
+        }
+        out += osis[cursor...]
+        return out
+    }
+
+    /// The speaker labels an entry carries (REQ-RS-8), in
+    /// order, each with the character offset in the verse's
+    /// plain text (section titles and labels removed) at which
+    /// it belongs. A label that sat after the verse's text gets
+    /// an offset equal to the text's length — it names the next
+    /// verse's speech; see `SpeakerLabel`.
+    public static func speakerLabels(from osis: String) -> [SpeakerLabel] {
+        let text = plainText(from: removingSpeakerLabels(removingSectionTitles(osis)))
+        var out: [SpeakerLabel] = []
+        for el in titleElements(in: osis) where isScopeTitle(el.attrs) {
+            let label = plainText(from: el.inner)
+            guard !label.isEmpty else { continue }
+            let prefix = String(osis[..<el.range.lowerBound])
+            var offset = plainText(
+                from: removingSpeakerLabels(removingSectionTitles(prefix))).count
+            // The label heads the speech that follows it: when a
+            // separator space stands at the computed offset in
+            // the text, the label sits after it.
+            if offset < text.count,
+               text[text.index(text.startIndex, offsetBy: offset)] == " " {
+                offset += 1
+            }
+            out.append(SpeakerLabel(offset: offset, text: label))
+        }
         return out
     }
 

@@ -16,6 +16,8 @@ struct ReaderView: View {
     @State private var verseTokens: [(verse: Int, tokens: [WordToken])] = []
     /// Section headings ("subtitles") by verse number (REQ-RS-5).
     @State private var headings: [Int: String] = [:]
+    /// Speaker labels by verse number (REQ-RS-8).
+    @State private var speakerLabels: [Int: [SpeakerLabel]] = [:]
     /// Jesus-speech character spans by verse number (REQ-RL-1);
     /// empty for versions whose module carries no speech tags.
     @State private var jesusSpans: [Int: [(start: Int, end: Int)]] = [:]
@@ -797,7 +799,54 @@ struct ReaderView: View {
         applyRedLetterHighlight(to: &out, verse: number)
         applySelectionHighlight(to: &out, verse: number)
         applyNoteUnderline(to: &out, verse: number)
+        insertSpeakerLabels(into: &out, verse: number)
         return out
+    }
+
+    /// One speaker label (REQ-RS-8): gray and italic in the
+    /// reading serif, the words exactly as the version
+    /// provides them.
+    private func speakerLabelRun(_ text: String) -> AttributedString {
+        var run = AttributedString(text)
+        run.font = .system(size: personalData.fontSize, design: .serif).italic()
+        run.foregroundColor = .secondary
+        return run
+    }
+
+    /// Speaker labels (REQ-RS-8) go in after every other
+    /// painter: the span painters index into the verse text
+    /// and the labels are not part of it. A label run carries
+    /// the verse link itself (applyVerseLink has already run)
+    /// and the band background the whole-verse painters laid
+    /// down, so a highlighted or selected verse's band runs
+    /// unbroken through its labels. Labels take no note
+    /// underline — they are apparatus, not verse text.
+    private func insertSpeakerLabels(into attr: inout AttributedString, verse: Int) {
+        guard let labels = speakerLabels[verse] else { return }
+        let prefix = versePrefixLength(verse)
+        for label in labels.reversed() {
+            let pos = prefix + label.offset
+            guard pos <= attr.characters.count else { continue }
+            let plain = String(attr.characters)
+            var text = label.text
+            if pos > 0,
+               plain[plain.index(plain.startIndex, offsetBy: pos - 1)] != " " {
+                text = " " + text
+            }
+            if pos < plain.count,
+               plain[plain.index(plain.startIndex, offsetBy: pos)] != " " {
+                text += " "
+            }
+            var run = speakerLabelRun(text)
+            run.link = URL(string: "verse://\(verse)")
+            run.underlineStyle = []
+            if selectedVerses.contains(verse) {
+                run.backgroundColor = UIColor(red: 0.53, green: 0.81, blue: 0.98, alpha: 0.55)
+            } else if highlightedInChapter.contains(verse) {
+                run.backgroundColor = UIColor(red: 1.0, green: 0.9, blue: 0.0, alpha: 0.65)
+            }
+            attr.insert(run, at: attr.index(attr.startIndex, offsetByCharacters: pos))
+        }
     }
 
     /// A section heading ("subtitle", REQ-RS-5) as its own row in
@@ -859,8 +908,29 @@ struct ReaderView: View {
         // coordinates, so the ranges are tracked as the string is
         // built instead of read from jesusSpans.
         var jesusRanges: [(start: Int, end: Int)] = []
+        var labelRanges: [(start: Int, end: Int)] = []
         var cursor = out.characters.count
+        // Speaker labels (REQ-RS-8) are placed as the string
+        // is built, like the Jesus ranges: a label heads the
+        // speech that follows it, so it goes in before the
+        // token that carries that speech. Label offsets index
+        // into the plain verse text, which the tokens
+        // concatenate to exactly, so a plain-text cursor
+        // locates each one.
+        let labels = speakerLabels[number] ?? []
+        var nextLabel = 0
+        var plainCursor = 0
+        var previousText = ""
         for token in tokens {
+            while nextLabel < labels.count, labels[nextLabel].offset <= plainCursor {
+                var text = labels[nextLabel].text
+                if plainCursor > 0, !previousText.hasSuffix(" ") { text = " " + text }
+                if !token.text.hasPrefix(" ") { text += " " }
+                out += speakerLabelRun(text)
+                labelRanges.append((start: cursor, end: cursor + text.count))
+                cursor += text.count
+                nextLabel += 1
+            }
             var seg = AttributedString(token.text)
             if personalData.showRedLetters, token.isJesusSpeech {
                 seg.foregroundColor = Self.redLetterColor
@@ -874,6 +944,16 @@ struct ReaderView: View {
                 out += attributedStrongsNumber(key)
                 cursor += " \(key)".count
             }
+            plainCursor += token.text.count
+            previousText = token.text
+        }
+        while nextLabel < labels.count {
+            var text = labels[nextLabel].text
+            if plainCursor > 0, !previousText.hasSuffix(" ") { text = " " + text }
+            out += speakerLabelRun(text)
+            labelRanges.append((start: cursor, end: cursor + text.count))
+            cursor += text.count
+            nextLabel += 1
         }
         // Verse link skips the Strong's numbers and the verse number (already linked).
         applyVerseLink(to: &out, verse: number)
@@ -889,6 +969,17 @@ struct ReaderView: View {
         }
         applySelectionHighlight(to: &out, verse: number)
         applyNoteUnderline(to: &out, verse: number)
+        // Labels are apparatus, not verse text: they take no
+        // note underline (the plain path inserts them after
+        // the underline painter; here their ranges are cleared
+        // instead).
+        for range in labelRanges {
+            guard range.start < range.end,
+                  range.end <= out.characters.count else { continue }
+            let r = out.index(out.startIndex, offsetByCharacters: range.start)
+                ..< out.index(out.startIndex, offsetByCharacters: range.end)
+            out[r].underlineStyle = []
+        }
         return out
     }
 
@@ -1576,6 +1667,9 @@ struct ReaderView: View {
                 testament: history.testament, book: history.book,
                 chapter: history.chapter)
             headings = await history.version.loadHeadings(
+                testament: history.testament, book: history.book,
+                chapter: history.chapter)
+            speakerLabels = await history.version.loadSpeakerLabels(
                 testament: history.testament, book: history.book,
                 chapter: history.chapter)
             loadedChapterKey = chapterKey
