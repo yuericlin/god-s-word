@@ -70,8 +70,8 @@ public struct CommentaryModule: Identifiable, Equatable, Sendable {
     /// One chapter's entries with their scripture-reference segments
     /// (REQ-AP-19): the same rows `loadChapter` returns, each with
     /// the segments `ScriptureReferences` finds in the entry's raw
-    /// markup. Modules without scripRef markup get a single text
-    /// segment per entry, so callers can render uniformly.
+    /// markup and prose. Modules without reference markup get
+    /// prose detection only, so callers can render uniformly.
     public func loadChapterSegments(testament: Int, book: Int, chapter: Int)
         async throws
         -> [(verse: Int, text: String,

@@ -633,7 +633,13 @@ struct AuxiliaryPanelView: View {
             set: { if !$0 { strongsDefKey = nil } }
         )) {
             if let key = strongsDefKey {
-                StrongsDefinitionView(key: key)
+                StrongsDefinitionView(key: key, version: history.version) { target in
+                    jumpTo(testament: target.testament,
+                           book: target.book,
+                           chapter: target.chapter)
+                    history.pendingVerse = target.verses.first
+                    strongsDefKey = nil
+                }
             }
         }
     }
@@ -1149,7 +1155,7 @@ struct AuxiliaryPanelView: View {
         // Reference links in commentary entries (REQ-AP-19) open
         // the reference chapter sheet instead of a browser.
         .environment(\.openURL, OpenURLAction { url in
-            if let target = refTarget(from: url) {
+            if let target = ScriptureReferences.target(from: url) {
                 referenceLink = ReferenceLink(
                     version: history.version, target: target) {
                         jumpTo(testament: target.testament,
@@ -1289,41 +1295,13 @@ struct AuxiliaryPanelView: View {
                 var run = AttributedString(display)
                 run.foregroundColor = .blue
                 run.underlineStyle = .single
-                if let url = refURL(for: target) {
+                if let url = ScriptureReferences.url(for: target) {
                     run.link = url
                 }
                 out += run
             }
         }
         return out
-    }
-
-    /// The link a reference segment carries; the panel's openURL
-    /// interception turns it back into a target.
-    private func refURL(for target: ScriptureReferenceTarget) -> URL? {
-        URL(string: "ref://target?t=\(target.testament)&b=\(target.book)"
-            + "&c=\(target.chapter)"
-            + "&v=\(target.verses.map(String.init).joined(separator: ","))")
-    }
-
-    /// Inverse of `refURL(for:)`; nil for any other URL.
-    private func refTarget(from url: URL) -> ScriptureReferenceTarget? {
-        guard url.scheme == "ref",
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                  .queryItems
-        else { return nil }
-        func value(_ name: String) -> String? {
-            items.first { $0.name == name }?.value
-        }
-        guard let t = value("t").flatMap({ Int($0) }),
-              let b = value("b").flatMap({ Int($0) }),
-              let c = value("c").flatMap({ Int($0) }),
-              let v = value("v")
-        else { return nil }
-        let verses = v.split(separator: ",").compactMap { Int($0) }
-        guard !verses.isEmpty else { return nil }
-        return ScriptureReferenceTarget(testament: t, book: b,
-                                        chapter: c, verses: verses)
     }
 
     private func emptyCommentary(_ message: String) -> some View {
@@ -2306,7 +2284,7 @@ struct DictionarySettingsView: View {
 /// The rendering builders below mirror ReaderView's, minus
 /// the marks: keeping them local is simpler than extracting a
 /// shared renderer for one sheet.
-private struct ReferenceChapterView: View {
+struct ReferenceChapterView: View {
     let version: BibleVersion
     let target: ScriptureReferenceTarget
     let onReadChapter: () -> Void
@@ -2447,7 +2425,7 @@ private struct ReferenceChapterView: View {
                 set: { if !$0 { strongsKey = nil } }
             )) {
                 if let key = strongsKey {
-                    StrongsDefinitionView(key: key)
+                    StrongsDefinitionView(key: key, version: version)
                 }
             }
             .task {
@@ -2821,7 +2799,7 @@ private struct ParallelChapterView: View {
             set: { if !$0 { strongsKey = nil } }
         )) {
             if let key = strongsKey {
-                StrongsDefinitionView(key: key)
+                StrongsDefinitionView(key: key, version: version)
             }
         }
     }

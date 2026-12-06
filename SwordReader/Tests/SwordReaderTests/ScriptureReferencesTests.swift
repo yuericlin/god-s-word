@@ -173,4 +173,147 @@ final class ScriptureReferencesTests: XCTestCase {
             .text(" Spirit."),
         ])
     }
+
+    // MARK: - OSIS <reference> elements (MHCC, Clarke)
+
+    // MHCC's Genesis entries carry OSIS reference elements; the
+    // second display is a bare chapter:verse whose osisRef
+    // carries the full target.
+    func testOsisReferenceElements() {
+        let segments = ScriptureReferences.segments(
+            plain: "Ge 12:3; 22:18",
+            raw: "<reference osisRef=\"Gen.12.3\">Ge 12:3</reference>; "
+                + "<reference osisRef=\"Gen.22.18\">22:18</reference>",
+            testament: 1, book: 1, chapter: 1)
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(1, 1, 12, [3]),
+            target(1, 1, 22, [18]),
+        ])
+    }
+
+    // Clarke's Song introduction: a verse range in one element,
+    // the book named "Sol" in the osisRef.
+    func testOsisRangeElement() {
+        let segments = ScriptureReferences.segments(
+            plain: "admit him, Sol 5:1-3. She hesitates",
+            raw: "admit him, <reference osisRef=\"Sol.5.1-Sol.5.3\">Sol 5:1-3</reference>. She hesitates",
+            testament: 1, book: 22, chapter: 5)
+        XCTAssertEqual(references(in: segments).map(\.target),
+                       [target(1, 22, 5, [1, 2, 3])])
+    }
+
+    // An osisRef naming a book outside the versification
+    // (apocrypha) does not parse, and neither does its display.
+    func testOsisApocryphaStaysText() {
+        let segments = ScriptureReferences.segments(
+            plain: "1 Maccabees 3:1",
+            raw: "<reference osisRef=\"1Macc.3.1\">1 Maccabees 3:1</reference>",
+            testament: 1, book: 1, chapter: 1)
+        XCTAssertTrue(references(in: segments).isEmpty)
+    }
+
+    // MARK: - Prose detection
+
+    // MHCC's Song 5 chapter entry: the outline references are
+    // plain prose in parentheses, no markup at all.
+    func testProseOutlineReferences() {
+        let plain = "(Song 5:1) The disappointments of the church from "
+            + "her own folly. (Song 5:2-8) The excellences of Christ. "
+            + "(Song 5:9-16)"
+        let segments = ScriptureReferences.segments(
+            plain: plain, raw: plain, testament: 1, book: 22, chapter: 5)
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(1, 22, 5, [1]),
+            target(1, 22, 5, [2, 3, 4, 5, 6, 7, 8]),
+            target(1, 22, 5, [9, 10, 11, 12, 13, 14, 15, 16]),
+        ])
+        let rejoined = segments.map { segment -> String in
+            switch segment {
+            case .text(let s): return s
+            case .reference(let display, _): return display
+            }
+        }.joined()
+        XCTAssertEqual(rejoined, plain)
+    }
+
+    // Full names, numbered names and the Song's long name.
+    func testProseFullAndNumberedNames() {
+        let segments = ScriptureReferences.detectReferences(
+            in: "read Genesis 1:1 and 1 Samuel 5:1-3, then Song of Solomon 2:7")
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(1, 1, 1, [1]),
+            target(1, 9, 5, [1, 2, 3]),
+            target(1, 22, 2, [7]),
+        ])
+    }
+
+    // Lists and continuations thread the book across items.
+    func testProseListsAndContinuations() {
+        let segments = ScriptureReferences.detectReferences(
+            in: "Ps 33:6,9; 148:5; Mt 8:3")
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(1, 19, 33, [6, 9]),
+            target(1, 19, 148, [5]),
+            target(2, 1, 8, [3]),
+        ])
+    }
+
+    // A book and a bare chapter number target the chapter.
+    func testProseChapterOnly() {
+        let segments = ScriptureReferences.detectReferences(in: "Ps 33")
+        XCTAssertEqual(references(in: segments).map(\.target),
+                       [target(1, 19, 33, [])])
+    }
+
+    // Contextual forms resolve against the entry's passage:
+    // "Chapter 5" is the entry's book, chapter 5; "Verse 1" and
+    // "ver. 16" are verses of its chapter; a parenthesised
+    // chapter:verse continues it.
+    func testContextualForms() {
+        let segments = ScriptureReferences.segments(
+            plain: "Chapter 5 Christ's answer. Verse 1 See how ready "
+                + "he is (5:9-16), and ver. 16 applies.",
+            raw: "Chapter 5 Christ's answer. Verse 1 See how ready "
+                + "he is (5:9-16), and ver. 16 applies.",
+            testament: 1, book: 22, chapter: 5)
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(1, 22, 5, []),
+            target(1, 22, 5, [1]),
+            target(1, 22, 5, [9, 10, 11, 12, 13, 14, 15, 16]),
+            target(1, 22, 5, [16]),
+        ])
+    }
+
+    // Classical and apocryphal citations in the same shape are
+    // not Bible references, and out-of-range references do not
+    // parse.
+    func testNonBibleAndInvalidStayText() {
+        for text in ["Aen. 4:1; Iliad 2:5; 1 Maccabees 3:1",
+                     "Song 99:1", "Song 5:99", "Gen 1:999"] {
+            let segments = ScriptureReferences.detectReferences(in: text)
+            XCTAssertTrue(references(in: segments).isEmpty, text)
+        }
+    }
+
+    // The dictionary-entry detector: an explicit citation links,
+    // a bare chapter:verse and a Strong's number do not.
+    func testDetectReferencesForDefinitions() {
+        let segments = ScriptureReferences.detectReferences(
+            in: "from 2986; (2 Sam. 23:20); 25:25 and see Gen 1:1")
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(1, 10, 23, [20]),
+            target(1, 1, 1, [1]),
+        ])
+    }
+
+    // Reference URLs round-trip, including a chapter-only
+    // target's empty verse list.
+    func testReferenceURLRoundTrip() {
+        for target in [target(1, 22, 5, [1, 2, 3]), target(1, 19, 33, [])] {
+            let url = ScriptureReferences.url(for: target)
+            XCTAssertNotNil(url)
+            XCTAssertEqual(url.flatMap { ScriptureReferences.target(from: $0) },
+                           target)
+        }
+    }
 }
