@@ -2317,6 +2317,7 @@ private struct ReferenceChapterView: View {
     @State private var verseTokens: [(verse: Int, tokens: [WordToken])] = []
     @State private var jesusSpans: [Int: [(start: Int, end: Int)]] = [:]
     @State private var headings: [Int: String] = [:]
+    @State private var speakerLabels: [Int: [SpeakerLabel]] = [:]
     @State private var strongsKey: String?
 
     /// Strong's numbers show exactly when the reader would
@@ -2465,6 +2466,10 @@ private struct ReferenceChapterView: View {
                     testament: target.testament,
                     book: target.book,
                     chapter: target.chapter)
+                speakerLabels = await version.loadSpeakerLabels(
+                    testament: target.testament,
+                    book: target.book,
+                    chapter: target.chapter)
                 verses = (try? await version.loadChapter(
                     testament: target.testament,
                     book: target.book,
@@ -2497,7 +2502,51 @@ private struct ReferenceChapterView: View {
         applyVerseLink(to: &out, verse: number)
         applyRedLetters(to: &out, verse: number)
         applyReferencedHighlight(to: &out, verse: number)
+        insertSpeakerLabels(into: &out, verse: number)
         return out
+    }
+
+    /// One speaker label (REQ-RS-8): gray and italic in the
+    /// reading serif, the words exactly as the version
+    /// provides them — the reader's own treatment.
+    private func speakerLabelRun(_ text: String) -> AttributedString {
+        var run = AttributedString(text)
+        run.font = .system(size: personalData.fontSize, design: .serif).italic()
+        run.foregroundColor = .secondary
+        return run
+    }
+
+    /// Speaker labels (REQ-RS-8) go in after the other
+    /// painters, as in the reader: the span painter indexes
+    /// into the verse text and the labels are not part of it.
+    /// A label run carries the verse link itself
+    /// (applyVerseLink has already run) and the referenced
+    /// verse's band background, so the band runs unbroken
+    /// through its labels.
+    private func insertSpeakerLabels(into attr: inout AttributedString, verse: Int) {
+        guard let labels = speakerLabels[verse] else { return }
+        let prefix = "\(verse) ".count + 1
+        for label in labels.reversed() {
+            let pos = prefix + label.offset
+            guard pos <= attr.characters.count else { continue }
+            let plain = String(attr.characters)
+            var text = label.text
+            if pos > 0,
+               plain[plain.index(plain.startIndex, offsetBy: pos - 1)] != " " {
+                text = " " + text
+            }
+            if pos < plain.count,
+               plain[plain.index(plain.startIndex, offsetBy: pos)] != " " {
+                text += " "
+            }
+            var run = speakerLabelRun(text)
+            run.link = URL(string: "verse://\(verse)")
+            run.underlineStyle = []
+            if target.verses.contains(verse) {
+                run.backgroundColor = UIColor(red: 0.53, green: 0.81, blue: 0.98, alpha: 0.55)
+            }
+            attr.insert(run, at: attr.index(attr.startIndex, offsetByCharacters: pos))
+        }
     }
 
     /// The reader's applyVerseLink, verbatim — a verse://
@@ -2560,7 +2609,22 @@ private struct ReferenceChapterView: View {
     private func attributedVerseTokens(number: Int, tokens: [WordToken]) -> AttributedString {
         var out = attributedVerseNumber(number)
         out += AttributedString(" ")
+        // Speaker labels (REQ-RS-8) are placed as the string
+        // is built, as in the reader: a label heads the speech
+        // that follows it, so it goes in before the token that
+        // carries that speech.
+        let labels = speakerLabels[number] ?? []
+        var nextLabel = 0
+        var plainCursor = 0
+        var previousText = ""
         for token in tokens {
+            while nextLabel < labels.count, labels[nextLabel].offset <= plainCursor {
+                var text = labels[nextLabel].text
+                if plainCursor > 0, !previousText.hasSuffix(" ") { text = " " + text }
+                if !token.text.hasPrefix(" ") { text += " " }
+                out += speakerLabelRun(text)
+                nextLabel += 1
+            }
             var seg = AttributedString(token.text)
             if personalData.showRedLetters, token.isJesusSpeech {
                 seg.foregroundColor = Self.redLetterColor
@@ -2570,6 +2634,14 @@ private struct ReferenceChapterView: View {
             for key in token.strongs {
                 out += attributedStrongsNumber(key)
             }
+            plainCursor += token.text.count
+            previousText = token.text
+        }
+        while nextLabel < labels.count {
+            var text = labels[nextLabel].text
+            if plainCursor > 0, !previousText.hasSuffix(" ") { text = " " + text }
+            out += speakerLabelRun(text)
+            nextLabel += 1
         }
         applyVerseLink(to: &out, verse: number)
         applyReferencedHighlight(to: &out, verse: number)
@@ -2689,6 +2761,7 @@ private struct ParallelChapterView: View {
     @State private var verseTokens: [(verse: Int, tokens: [WordToken])] = []
     @State private var jesusSpans: [Int: [(start: Int, end: Int)]] = [:]
     @State private var headings: [Int: String] = [:]
+    @State private var speakerLabels: [Int: [SpeakerLabel]] = [:]
     @State private var strongsKey: String?
     /// True while a sync-driven scroll is settling: its own
     /// position reports must not be mistaken for the user
@@ -2728,6 +2801,8 @@ private struct ParallelChapterView: View {
             jesusSpans = await version.loadJesusSpans(
                 testament: testament, book: book, chapter: chapter)
             headings = await version.loadHeadings(
+                testament: testament, book: book, chapter: chapter)
+            speakerLabels = await version.loadSpeakerLabels(
                 testament: testament, book: book, chapter: chapter)
             verses = (try? await version.loadChapter(
                 testament: testament, book: book, chapter: chapter)) ?? []
@@ -2939,7 +3014,42 @@ private struct ParallelChapterView: View {
         out += AttributedString(" ")
         out += AttributedString(text)
         applyRedLetters(to: &out, verse: number)
+        insertSpeakerLabels(into: &out, verse: number)
         return out
+    }
+
+    /// One speaker label (REQ-RS-8): gray and italic in the
+    /// reading serif, the words exactly as the version
+    /// provides them — the reader's own treatment.
+    private func speakerLabelRun(_ text: String) -> AttributedString {
+        var run = AttributedString(text)
+        run.font = .system(size: personalData.fontSize, design: .serif).italic()
+        run.foregroundColor = .secondary
+        return run
+    }
+
+    /// Speaker labels (REQ-RS-8) go in after the red-letter
+    /// painter, as in the reader: it indexes into the verse
+    /// text and the labels are not part of it.
+    private func insertSpeakerLabels(into attr: inout AttributedString, verse: Int) {
+        guard let labels = speakerLabels[verse] else { return }
+        let prefix = "\(verse) ".count + 1
+        for label in labels.reversed() {
+            let pos = prefix + label.offset
+            guard pos <= attr.characters.count else { continue }
+            let plain = String(attr.characters)
+            var text = label.text
+            if pos > 0,
+               plain[plain.index(plain.startIndex, offsetBy: pos - 1)] != " " {
+                text = " " + text
+            }
+            if pos < plain.count,
+               plain[plain.index(plain.startIndex, offsetBy: pos)] != " " {
+                text += " "
+            }
+            attr.insert(speakerLabelRun(text),
+                        at: attr.index(attr.startIndex, offsetByCharacters: pos))
+        }
     }
 
     private func attributedParagraph() -> AttributedString {
@@ -2968,7 +3078,22 @@ private struct ParallelChapterView: View {
     private func attributedVerseTokens(number: Int, tokens: [WordToken]) -> AttributedString {
         var out = attributedVerseNumber(number)
         out += AttributedString(" ")
+        // Speaker labels (REQ-RS-8) are placed as the string
+        // is built, as in the reader: a label heads the speech
+        // that follows it, so it goes in before the token that
+        // carries that speech.
+        let labels = speakerLabels[number] ?? []
+        var nextLabel = 0
+        var plainCursor = 0
+        var previousText = ""
         for token in tokens {
+            while nextLabel < labels.count, labels[nextLabel].offset <= plainCursor {
+                var text = labels[nextLabel].text
+                if plainCursor > 0, !previousText.hasSuffix(" ") { text = " " + text }
+                if !token.text.hasPrefix(" ") { text += " " }
+                out += speakerLabelRun(text)
+                nextLabel += 1
+            }
             var seg = AttributedString(token.text)
             if personalData.showRedLetters, token.isJesusSpeech {
                 seg.foregroundColor = Self.redLetterColor
@@ -2978,6 +3103,14 @@ private struct ParallelChapterView: View {
             for key in token.strongs {
                 out += attributedStrongsNumber(key)
             }
+            plainCursor += token.text.count
+            previousText = token.text
+        }
+        while nextLabel < labels.count {
+            var text = labels[nextLabel].text
+            if plainCursor > 0, !previousText.hasSuffix(" ") { text = " " + text }
+            out += speakerLabelRun(text)
+            nextLabel += 1
         }
         return out
     }

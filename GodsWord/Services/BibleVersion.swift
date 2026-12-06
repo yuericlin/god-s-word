@@ -151,13 +151,29 @@ enum BibleVersion: Identifiable, Equatable {
             let ob = overallBook(testament: testament, book: book)
             guard let texts = b.chapter(book: ob, chapter: chapter) else { return [] }
             // A "¶…¶" prefix is the verse's section heading
-            // (REQ-RS-5), not verse text. Whitespace is sanitized
-            // for display like module text (REQ-RS-6).
+            // (REQ-RS-5) or speaker label (REQ-RS-8), not verse
+            // text. Whitespace is sanitized for display like
+            // module text (REQ-RS-6).
             return texts.enumerated().map {
                 (verse: $0.offset + 1,
-                 text: OsisPlain.sanitized(PrivateBible.splitHeading($0.element).text))
+                 text: OsisPlain.sanitized(PrivateBible.splitPreamble(
+                    $0.element,
+                    singleSegmentIsLabel: privateSingleSegmentIsLabel(
+                        testament: testament, book: book,
+                        chapter: chapter, verse: $0.offset + 1)).text))
             }
         }
+    }
+
+    /// Whether a private verse's lone "¶…¶" segment is a
+    /// speaker label rather than a section heading (REQ-RS-8):
+    /// in the Song of Solomon (book 22) a lone segment names
+    /// the speaker, except on the book's opening verse, which
+    /// carries the book's title.
+    private func privateSingleSegmentIsLabel(testament: Int, book: Int,
+                                             chapter: Int, verse: Int) -> Bool {
+        overallBook(testament: testament, book: book) == 22
+            && !(chapter == 1 && verse == 1)
     }
 
     /// Canonical English book name for the red-letter artifact key
@@ -246,8 +262,45 @@ enum BibleVersion: Identifiable, Equatable {
             guard let texts = b.chapter(book: ob, chapter: chapter) else { return [:] }
             var out = [Int: String]()
             for (i, text) in texts.enumerated() {
-                if let heading = PrivateBible.splitHeading(text).heading {
+                let split = PrivateBible.splitPreamble(
+                    text,
+                    singleSegmentIsLabel: privateSingleSegmentIsLabel(
+                        testament: testament, book: book,
+                        chapter: chapter, verse: i + 1))
+                if let heading = split.heading {
                     out[i + 1] = OsisPlain.sanitized(heading)
+                }
+            }
+            return out
+        }
+    }
+
+    /// Speaker labels for one chapter, keyed by verse number
+    /// (REQ-RS-8). SWORD versions read the module's preverse
+    /// scope titles; private versions carry theirs as a "¶…¶"
+    /// prefix segment on the verse string. Labels are shown
+    /// exactly as the version provides them.
+    func loadSpeakerLabels(testament: Int, book: Int, chapter: Int) async
+        -> [Int: [SpeakerLabel]]
+    {
+        switch self {
+        case .sword(let m):
+            guard let mod = try? await ModuleLoader.shared.module(for: m)
+            else { return [:] }
+            return mod.chapterSpeakerLabels(testament: testament, book: book, chapter: chapter)
+        case .private(let b):
+            let ob = overallBook(testament: testament, book: book)
+            guard let texts = b.chapter(book: ob, chapter: chapter) else { return [:] }
+            var out = [Int: [SpeakerLabel]]()
+            for (i, text) in texts.enumerated() {
+                let split = PrivateBible.splitPreamble(
+                    text,
+                    singleSegmentIsLabel: privateSingleSegmentIsLabel(
+                        testament: testament, book: book,
+                        chapter: chapter, verse: i + 1))
+                if let label = split.label {
+                    out[i + 1] = [SpeakerLabel(offset: 0,
+                                               text: OsisPlain.sanitized(label))]
                 }
             }
             return out
