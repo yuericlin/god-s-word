@@ -1,12 +1,21 @@
 // ScriptureReferences.swift
 // Clickable scripture references inside commentary entries
 // (REQ-AP-19). ThML commentaries such as TSK carry their cross
-// references in <scripRef> elements; the plain-text conversion
-// keeps the reference text but drops the tags, so this scanner
-// works from the RAW entry: it parses each scripRef's reference
-// list into targets, then anchors the parsed items in the entry's
-// plain text (whose wording it never changes) to produce segments
-// the UI can render with links.
+// references in <scripRef> elements, and OSIS commentaries such
+// as MHCC and Clarke carry theirs in <reference osisRef="...">
+// elements; the plain-text conversion keeps the reference text
+// but drops the tags, so this scanner works from the RAW entry:
+// it parses each element's reference list into targets, then
+// anchors the parsed items in the entry's plain text (whose
+// wording it never changes) to produce segments the UI can
+// render with links. Text the markup does not cover is then
+// scanned for references written as ordinary prose — a full
+// book + chapter:verse reference, and in a commentary (where
+// the entry's own passage is known) the contextual forms
+// "Chapter 5", "Verse 1", "ver. 16" and a parenthesised
+// chapter:verse continuation. Every candidate is validated
+// against the versification; anything that does not parse
+// stays plain text.
 //
 // The list grammar, verified against the whole TSK module
 // (85,508 scripRef elements, 316,273 list items):
@@ -64,15 +73,53 @@ public enum ScriptureReferences {
 
     /// Split one commentary entry into text and reference segments.
     /// `plain` is the entry's rendered plain text (what the UI
-    /// shows today); `raw` is the entry's raw markup, used only to
-    /// find and parse its scripRef elements. When nothing parses,
-    /// the result is a single text segment holding `plain`.
+    /// shows today); `raw` is the entry's raw markup, used to find
+    /// and parse its scripRef and OSIS reference elements. The
+    /// text between markup references is scanned for prose
+    /// references (see `detect(in:context:allowContextual:)`).
+    /// When nothing parses, the result is a single text segment
+    /// holding `plain`.
     public static func segments(plain: String, raw: String,
                                 testament: Int, book: Int, chapter: Int)
         -> [Segment]
     {
-        let refs = scripRefs(in: raw)
-        guard !refs.isEmpty else { return plain.isEmpty ? [] : [.text(plain)] }
+        let base: [Segment]
+        let refs = markupRefs(in: raw)
+        if refs.isEmpty {
+            base = plain.isEmpty ? [] : [.text(plain)]
+        } else {
+            base = markupSegments(plain: plain, refs: refs,
+                                  testament: testament, book: book,
+                                  chapter: chapter)
+        }
+        // Prose detection over the text the markup left over,
+        // with the entry's own passage as the starting context.
+        var context = DetContext(
+            overall: testament == 1 ? book - 1 : 39 + book - 1,
+            chapter: chapter)
+        var out: [Segment] = []
+        for segment in base {
+            switch segment {
+            case .reference(_, let target):
+                out.append(segment)
+                context.overall = target.overallBook
+                context.chapter = target.chapter
+            case .text(let s):
+                out.append(contentsOf: detect(in: s, context: &context,
+                                              allowContextual: true))
+            }
+        }
+        return out
+    }
+
+    /// The segments the raw markup alone produces, before prose
+    /// detection: each element's items are parsed (advancing the
+    /// context whether or not they anchor) and anchored in the
+    /// plain text in order.
+    private static func markupSegments(plain: String, refs: [MarkupRef],
+                                       testament: Int, book: Int,
+                                       chapter: Int) -> [Segment]
+    {
         var context = Context(overall: testament == 1 ? book - 1 : 39 + book - 1,
                               chapter: chapter)
         var out: [Segment] = []
@@ -81,19 +128,25 @@ public enum ScriptureReferences {
             // Parse first (this advances the context whether or not
             // the content can be anchored in the plain text).
             let items: [(display: String, target: ScriptureReferenceTarget?)]
-            if let passage = ref.passage {
-                let target = parseItem(passage, context: &context)
-                items = [(display: ref.content, target: target)]
-            } else {
-                items = ref.content
-                    .split(separator: ";", omittingEmptySubsequences: false)
-                    .map { part in
-                        let display = String(part)
-                            .trimmingCharacters(in: .whitespaces)
-                        return (display: display,
-                                target: display.isEmpty
-                                    ? nil : parseItem(display, context: &context))
-                    }
+            switch ref.source {
+            case .scripRef(let passage):
+                if let passage {
+                    let target = parseItem(passage, context: &context)
+                    items = [(display: ref.content, target: target)]
+                } else {
+                    items = contentItems(ref.content, context: &context)
+                }
+            case .osisRef(let target):
+                if let target {
+                    items = [(display: ref.content, target: target)]
+                    context.overall = target.overallBook
+                    context.chapter = target.chapter
+                } else {
+                    // A <reference> element whose osisRef does not
+                    // parse: fall back to parsing its display text
+                    // as a reference list, like a scripRef's.
+                    items = contentItems(ref.content, context: &context)
+                }
             }
             guard !ref.content.isEmpty,
                   let span = plain.range(of: ref.content,
@@ -147,34 +200,102 @@ public enum ScriptureReferences {
         return merged
     }
 
-    // MARK: - scripRef extraction
+    // MARK: - Markup element extraction
 
-    private struct ScripRef {
-        /// The `passage` attribute ("Ge 1:1"), when present.
-        let passage: String?
-        /// The element's inner text, trimmed.
+    /// One reference element found in a raw entry: a ThML
+    /// `<scripRef>` or an OSIS `<reference>`, in document order.
+    private struct MarkupRef {
+        enum Source {
+            /// ThML: the `passage` attribute, when present.
+            case scripRef(passage: String?)
+            /// OSIS: the target parsed from the `osisRef`
+            /// attribute; nil when it does not parse (the
+            /// display text is then parsed as a fallback).
+            case osisRef(target: ScriptureReferenceTarget?)
+        }
+        let source: Source
+        /// The element's inner text, trimmed (nested tags
+        /// stripped, as the plain-text conversion renders it).
         let content: String
     }
 
-    private static func scripRefs(in raw: String) -> [ScripRef] {
-        var out: [ScripRef] = []
-        var search = raw.startIndex
-        while let open = raw.range(of: "<scripRef", range: search ..< raw.endIndex),
-              let tagEnd = raw.range(of: ">", range: open.upperBound ..< raw.endIndex),
-              let close = raw.range(of: "</scripRef>",
-                                     range: tagEnd.upperBound ..< raw.endIndex)
-        {
-            let attrs = String(raw[open.upperBound ..< tagEnd.lowerBound])
-            var passage: String?
-            if let p = attrs.range(of: "passage=\""),
-               let q = attrs.range(of: "\"", range: p.upperBound ..< attrs.endIndex)
-            {
-                passage = String(attrs[p.upperBound ..< q.lowerBound])
+    /// Parse a reference element's display text as a
+    /// semicolon-separated reference list (the scripRef content
+    /// grammar), advancing the context item by item.
+    private static func contentItems(_ content: String,
+                                     context: inout Context)
+        -> [(display: String, target: ScriptureReferenceTarget?)]
+    {
+        content
+            .split(separator: ";", omittingEmptySubsequences: false)
+            .map { part in
+                let display = String(part)
+                    .trimmingCharacters(in: .whitespaces)
+                return (display: display,
+                        target: display.isEmpty
+                            ? nil : parseItem(display, context: &context))
             }
-            let content = String(raw[tagEnd.upperBound ..< close.lowerBound])
+    }
+
+    private static func markupRefs(in raw: String) -> [MarkupRef] {
+        var out: [MarkupRef] = []
+        var search = raw.startIndex
+        while search < raw.endIndex {
+            let scripOpen = raw.range(of: "<scripRef", range: search ..< raw.endIndex)
+            let osisOpen = raw.range(of: "<reference", range: search ..< raw.endIndex)
+            let open: Range<String.Index>
+            let isScrip: Bool
+            switch (scripOpen, osisOpen) {
+            case let (s?, o?):
+                if s.lowerBound <= o.lowerBound { open = s; isScrip = true }
+                else { open = o; isScrip = false }
+            case let (s?, nil): open = s; isScrip = true
+            case let (nil, o?): open = o; isScrip = false
+            case (nil, nil): return out
+            }
+            let closeTag = isScrip ? "</scripRef>" : "</reference>"
+            guard let tagEnd = raw.range(of: ">", range: open.upperBound ..< raw.endIndex),
+                  let close = raw.range(of: closeTag,
+                                         range: tagEnd.upperBound ..< raw.endIndex)
+            else { return out }
+            let attrs = String(raw[open.upperBound ..< tagEnd.lowerBound])
+            let inner = String(raw[tagEnd.upperBound ..< close.lowerBound])
+            let content = stripTags(inner)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            out.append(ScripRef(passage: passage, content: content))
+            if isScrip {
+                var passage: String?
+                if let p = attrs.range(of: "passage=\""),
+                   let q = attrs.range(of: "\"", range: p.upperBound ..< attrs.endIndex)
+                {
+                    passage = String(attrs[p.upperBound ..< q.lowerBound])
+                }
+                out.append(MarkupRef(source: .scripRef(passage: passage),
+                                     content: content))
+            } else {
+                var target: ScriptureReferenceTarget?
+                if let p = attrs.range(of: "osisRef=\""),
+                   let q = attrs.range(of: "\"", range: p.upperBound ..< attrs.endIndex)
+                {
+                    target = parseOsisRef(String(attrs[p.upperBound ..< q.lowerBound]))
+                }
+                out.append(MarkupRef(source: .osisRef(target: target),
+                                     content: content))
+            }
             search = close.upperBound
+        }
+        return out
+    }
+
+    /// Remove `<...>` tag spans from a markup fragment, keeping
+    /// the text between them (how the plain-text conversion
+    /// renders an element's content).
+    private static func stripTags(_ s: String) -> String {
+        var out = ""
+        var inTag = false
+        for ch in s {
+            if ch == "<" { inTag = true }
+            else if ch == ">" { inTag = false }
+            else if !inTag { out.append(ch) }
         }
         return out
     }
@@ -387,4 +508,572 @@ public enum ScriptureReferences {
         }
         return out
     }()
+
+    // MARK: - OSIS osisRef parsing
+
+    /// OSIS book ids (from the versification's own table) plus
+    /// the variants modules use in osisRef attributes ("Sol"
+    /// for the Song in Clarke).
+    private static let osisTokens: [String: Int] = {
+        var out: [String: Int] = [:]
+        for (index, book) in Versification.kjv.books.enumerated() {
+            out[book.osis.lowercased()] = index
+        }
+        out["sol"] = 21
+        return out
+    }()
+
+    /// Parse an OSIS `osisRef` attribute value ("Gen.12.3",
+    /// "Sol.5.1-Sol.5.3", "Isa.13.1-Isa.14.32") into a target.
+    /// With several space-separated references the first is the
+    /// link's target. A range crossing into a later chapter
+    /// targets its starting chapter with the verses it covers
+    /// there, as the list grammar does. Returns nil when the
+    /// value does not parse (an apocryphal book, malformed
+    /// data) — the element's display text is then parsed as a
+    /// fallback, or stays plain.
+    private static func parseOsisRef(_ value: String) -> ScriptureReferenceTarget? {
+        guard let first = value.split(separator: " ").first else { return nil }
+        let startText: String
+        let endText: String?
+        if let dash = first.firstIndex(of: "-") {
+            startText = String(first[..<dash])
+            endText = String(first[first.index(after: dash)...])
+        } else {
+            startText = String(first)
+            endText = nil
+        }
+        guard let start = parseOsisPoint(startText) else { return nil }
+        let (overall, chapter, verse) = start
+        guard chapter >= 1, chapter <= Versification.kjv.books[overall].chapters
+        else { return nil }
+        guard let verse else {
+            return ScriptureReferenceTarget(
+                testament: overall < 39 ? 1 : 2,
+                book: overall < 39 ? overall + 1 : overall - 39 + 1,
+                chapter: chapter, verses: [])
+        }
+        let count = Versification.kjv.versesPerChapter[overall][chapter - 1]
+        guard verse >= 1, verse <= count else { return nil }
+        func target(_ verses: [Int]) -> ScriptureReferenceTarget {
+            ScriptureReferenceTarget(
+                testament: overall < 39 ? 1 : 2,
+                book: overall < 39 ? overall + 1 : overall - 39 + 1,
+                chapter: chapter, verses: verses)
+        }
+        guard let endText else { return target([verse]) }
+        guard let end = parseOsisPoint(endText, inheritBook: overall,
+                                       inheritChapter: chapter),
+              end.book == overall
+        else { return nil }
+        let endVerse = end.verse
+            ?? Versification.kjv.versesPerChapter[overall][end.chapter - 1]
+        if end.chapter == chapter {
+            guard endVerse >= verse else { return nil }
+            return target(Array(verse ... min(endVerse, count)))
+        }
+        guard end.chapter > chapter else { return nil }
+        return target(Array(verse ... count))
+    }
+
+    /// One point of an osisRef: "Gen.12.3", "12.3" (book
+    /// inherited), or "3" (book and chapter inherited, a verse).
+    private static func parseOsisPoint(_ text: String, inheritBook: Int? = nil,
+                                       inheritChapter: Int? = nil)
+        -> (book: Int, chapter: Int, verse: Int?)?
+    {
+        var book = inheritBook
+        var numbers: [Int] = []
+        for part in text.split(separator: ".", omittingEmptySubsequences: false) {
+            if let n = Int(part) {
+                numbers.append(n)
+            } else if let b = osisTokens[part.lowercased()] {
+                book = b
+            } else {
+                return nil
+            }
+        }
+        guard let book else { return nil }
+        switch numbers.count {
+        case 2:
+            return (book, numbers[0], numbers[1])
+        case 1:
+            if let inheritChapter {
+                return (book, inheritChapter, numbers[0])
+            }
+            return (book, numbers[0], nil)
+        case 0:
+            return inheritChapter.map { (book, $0, nil) }
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Prose detection
+
+    /// Resolution context for prose detection: the book and
+    /// chapter a bookless or contextual reference continues
+    /// from. `overall` is nil when no book is known yet (a
+    /// dictionary entry), in which case only references that
+    /// name their book can parse.
+    private struct DetContext {
+        var overall: Int?
+        var chapter: Int
+    }
+
+    /// Detect explicit scripture references in plain prose with
+    /// no surrounding passage context (a Strong's dictionary
+    /// entry, REQ-ST-7): a reference must name its book, in the
+    /// full book + chapter:verse forms, with ranges, verse
+    /// lists, semicolon continuations and chapter-only forms.
+    /// Bare chapter:verse numbers and the contextual forms are
+    /// NOT detected — without a context they are not certainly
+    /// references. Anything that does not parse stays text.
+    public static func detectReferences(in text: String) -> [Segment] {
+        var context = DetContext(overall: nil, chapter: 1)
+        return detect(in: text, context: &context, allowContextual: false)
+    }
+
+    /// Scan `text` for prose references, threading `context`
+    /// across the matches (a match updates it, so continuations
+    /// and contextual forms resolve against the reference
+    /// before them). With `allowContextual`, "Chapter N",
+    /// "Verse N" / "ver. N" and parenthesised chapter:verse
+    /// forms also resolve against the context.
+    private static func detect(in text: String, context: inout DetContext,
+                               allowContextual: Bool) -> [Segment]
+    {
+        let chars = Array(text)
+        var out: [Segment] = []
+        var last = 0
+        var i = 0
+        while i < chars.count {
+            var match: (items: [(start: Int, end: Int,
+                                 target: ScriptureReferenceTarget)],
+                        end: Int, context: DetContext)?
+            if chars[i].isLetter || chars[i].isNumber {
+                match = matchExplicit(chars, at: i, context: context)
+                if match == nil, allowContextual {
+                    match = matchContextual(chars, at: i, context: context)
+                }
+            } else if chars[i] == "(", allowContextual {
+                match = matchParenthesised(chars, at: i, context: context)
+            }
+            guard let match else { i += 1; continue }
+            let first = match.items[0]
+            if first.start > last {
+                out.append(.text(String(chars[last ..< first.start])))
+            }
+            var prev = first.start
+            for item in match.items {
+                if item.start > prev {
+                    out.append(.text(String(chars[prev ..< item.start])))
+                }
+                out.append(.reference(display: String(chars[item.start ..< item.end]),
+                                      target: item.target))
+                prev = item.end
+            }
+            last = match.end
+            i = match.end
+            context = match.context
+        }
+        if last < chars.count {
+            out.append(.text(String(chars[last...])))
+        }
+        // Coalesce neighbouring text segments; drop empty ones.
+        var merged: [Segment] = []
+        for segment in out {
+            switch segment {
+            case .text(let s) where s.isEmpty:
+                continue
+            case .text(let s):
+                if let lastSeg = merged.last, case .text(let prev) = lastSeg {
+                    merged[merged.count - 1] = .text(prev + s)
+                } else {
+                    merged.append(segment)
+                }
+            case .reference:
+                merged.append(segment)
+            }
+        }
+        return merged
+    }
+
+    /// The word (letters and digits) starting at `i`, and the
+    /// index just past it.
+    private static func readWord(_ chars: [Character], at i: Int)
+        -> (word: String, end: Int)
+    {
+        var j = i
+        while j < chars.count, chars[j].isLetter || chars[j].isNumber { j += 1 }
+        return (String(chars[i ..< j]), j)
+    }
+
+    private static func skipSpaces(_ chars: [Character], from i: Int) -> Int {
+        var j = i
+        while j < chars.count, chars[j] == " " { j += 1 }
+        return j
+    }
+
+    private static func boundaryOK(_ chars: [Character], at i: Int) -> Bool {
+        i == 0 || !(chars[i - 1].isLetter || chars[i - 1].isNumber)
+    }
+
+    /// Book tokens accepted in prose: the list-grammar table
+    /// minus the shortest forms that are also ordinary words
+    /// ("so", "am", "es", ... — prose writes those books out or
+    /// abbreviates them longer), plus "Sol" and "Canticles"
+    /// for the Song.
+    private static let plainBookTokens: [String: Int] = {
+        var out = bookTokens
+        for token in ["so", "am", "es", "le", "de", "nu", "ru",
+                      "ob", "na", "pr", "ec"] {
+            out[token] = nil
+        }
+        out["sol"] = 21
+        out["canticles"] = 21
+        return out
+    }()
+
+    /// The canonical single token for a book (used to feed
+    /// `parseItem` a one-token book prefix).
+    private static func canonicalToken(for overall: Int) -> String {
+        let table = ["ge", "ex", "le", "nu", "de", "jos", "jud", "ru",
+                     "1sa", "2sa", "1ki", "2ki", "1ch", "2ch", "ezr", "ne",
+                     "es", "job", "ps", "pr", "ec", "so", "isa", "jer",
+                     "la", "eze", "da", "ho", "joe", "am", "ob", "jon",
+                     "mic", "na", "hab", "zep", "hag", "zec", "mal",
+                     "mt", "mr", "lu", "joh", "ac", "ro", "1co", "2co",
+                     "ga", "eph", "php", "col", "1th", "2th", "1ti", "2ti",
+                     "tit", "phm", "heb", "jas", "1pe", "2pe", "1jo", "2jo",
+                     "3jo", "jude", "re"]
+        return table[overall]
+    }
+
+    /// Two-word numbered book names in prose ("1 Samuel",
+    /// "2 Cor."): the second word maps to the canonical token.
+    private static func numberedCanonical(numeral: String, name: String) -> String? {
+        switch (numeral, name) {
+        case ("1", "samuel"), ("1", "sam"): return "1sa"
+        case ("2", "samuel"), ("2", "sam"): return "2sa"
+        case ("1", "kings"): return "1ki"
+        case ("2", "kings"): return "2ki"
+        case ("1", "chronicles"), ("1", "chr"): return "1ch"
+        case ("2", "chronicles"), ("2", "chr"): return "2ch"
+        case ("1", "corinthians"), ("1", "cor"): return "1co"
+        case ("2", "corinthians"), ("2", "cor"): return "2co"
+        case ("1", "thessalonians"), ("1", "thess"): return "1th"
+        case ("2", "thessalonians"), ("2", "thess"): return "2th"
+        case ("1", "timothy"), ("1", "tim"): return "1ti"
+        case ("2", "timothy"), ("2", "tim"): return "2ti"
+        case ("1", "peter"), ("1", "pet"): return "1pe"
+        case ("2", "peter"), ("2", "pet"): return "2pe"
+        case ("1", "john"): return "1jo"
+        case ("2", "john"): return "2jo"
+        case ("3", "john"): return "3jo"
+        default: return nil
+        }
+    }
+
+    /// Match a book name at `i` in prose: "Song of Solomon",
+    /// a two-word numbered name, or a single token (with an
+    /// optional trailing period, "Eccl."). Returns the book,
+    /// its canonical token, and the index past the name.
+    private static func matchBook(_ chars: [Character], at i: Int)
+        -> (overall: Int, canonical: String, end: Int)?
+    {
+        let (w1, e1) = readWord(chars, at: i)
+        guard !w1.isEmpty else { return nil }
+        let lw1 = w1.lowercased()
+        if lw1 == "song" {
+            let j = skipSpaces(chars, from: e1)
+            let (w2, e2) = readWord(chars, at: j)
+            if w2.lowercased() == "of" {
+                let k = skipSpaces(chars, from: e2)
+                let (w3, e3) = readWord(chars, at: k)
+                if w3.lowercased() == "solomon" {
+                    let end = e3 < chars.count && chars[e3] == "." ? e3 + 1 : e3
+                    return (21, "so", end)
+                }
+            }
+        }
+        if w1.allSatisfy({ $0.isNumber }), ["1", "2", "3"].contains(lw1) {
+            let j = skipSpaces(chars, from: e1)
+            if j > e1 {
+                let (w2, e2) = readWord(chars, at: j)
+                if let canonical = numberedCanonical(numeral: lw1,
+                                                     name: w2.lowercased()),
+                   let overall = bookIndex(forToken: canonical)
+                {
+                    let end = e2 < chars.count && chars[e2] == "." ? e2 + 1 : e2
+                    return (overall, canonical, end)
+                }
+            }
+            return nil
+        }
+        if let overall = plainBookTokens[lw1] {
+            let end = e1 < chars.count && chars[e1] == "." ? e1 + 1 : e1
+            return (overall, canonicalToken(for: overall), end)
+        }
+        return nil
+    }
+
+    /// Consume a reference body run starting at a digit:
+    /// digits, ":", ",", "-", ";" and the spaces that continue
+    /// the run, plus a book name heading a ";" item. Returns
+    /// the index just past the run (untrimmed).
+    private static func extractRun(_ chars: [Character], from start: Int) -> Int {
+        var j = start
+        while j < chars.count {
+            let c = chars[j]
+            if c.isNumber || c == ":" || c == "," || c == "-" {
+                j += 1
+            } else if c == ";" {
+                let k = skipSpaces(chars, from: j + 1)
+                if k < chars.count,
+                   chars[k].isNumber || matchBook(chars, at: k) != nil
+                {
+                    j = k
+                } else { break }
+            } else if c == " " {
+                let k = skipSpaces(chars, from: j)
+                if k < chars.count,
+                   chars[k].isNumber || chars[k] == "," || chars[k] == ";"
+                    || chars[k] == "-"
+                {
+                    j = k
+                } else { break }
+            } else if c.isLetter {
+                // A book name belongs to the run only directly
+                // after a ";" item separator.
+                var p = j - 1
+                while p >= start, chars[p] == " " { p -= 1 }
+                if p >= start, chars[p] == ";",
+                   let book = matchBook(chars, at: j)
+                {
+                    j = book.end
+                } else { break }
+            } else { break }
+        }
+        return j
+    }
+
+    private static func trimRun(_ chars: [Character], from start: Int,
+                                end: Int) -> Int
+    {
+        var e = end
+        while e > start, chars[e - 1] == "," || chars[e - 1] == ";"
+                || chars[e - 1] == "-" || chars[e - 1] == " " {
+            e -= 1
+        }
+        return e
+    }
+
+    /// Parse the ";" items of a body run at [runStart, runEnd),
+    /// threading a copy of `context`. `firstBook` is the book a
+    /// bookless first item belongs to (the explicit match's
+    /// book), with the position its display starts at. Returns
+    /// the items' absolute display ranges and targets, and the
+    /// advanced context; nil when any item does not parse.
+    private static func parseRunItems(
+        _ chars: [Character], runStart: Int, runEnd: Int,
+        firstBook: (overall: Int, canonical: String, displayStart: Int)?,
+        context: DetContext)
+        -> (items: [(start: Int, end: Int, target: ScriptureReferenceTarget)],
+            context: DetContext)?
+    {
+        var work = context
+        var items: [(start: Int, end: Int, target: ScriptureReferenceTarget)] = []
+        var pos = runStart
+        var index = 0
+        while pos <= runEnd {
+            var itemEnd = pos
+            while itemEnd < runEnd, chars[itemEnd] != ";" { itemEnd += 1 }
+            var s = pos
+            var e = itemEnd
+            while s < e, chars[s] == " " { s += 1 }
+            while e > s, chars[e - 1] == " " { e -= 1 }
+            guard s < e else { return nil }
+            // Build the parse string: an item naming its book is
+            // normalised to the canonical one-token prefix.
+            var parseString = String(chars[s ..< e])
+            var hasBook = false
+            if chars[s].isLetter || chars[s].isNumber,
+               let book = matchBook(chars, at: s), book.end <= e
+            {
+                let after = skipSpaces(chars, from: book.end)
+                if after < e, chars[after].isNumber {
+                    parseString = book.canonical + " "
+                        + String(chars[after ..< e])
+                    hasBook = true
+                }
+            }
+            if !hasBook, index == 0, let firstBook {
+                parseString = firstBook.canonical + " " + parseString
+                hasBook = true
+            }
+            guard hasBook || work.overall != nil else { return nil }
+            var sub = Context(overall: work.overall ?? 0,
+                              chapter: work.chapter)
+            guard let target = parseItem(parseString, context: &sub)
+            else { return nil }
+            work.overall = sub.overall
+            work.chapter = sub.chapter
+            let displayStart = index == 0 && firstBook != nil
+                ? firstBook!.displayStart : s
+            items.append((displayStart, e, target))
+            index += 1
+            pos = itemEnd + 1
+            if itemEnd >= runEnd { break }
+        }
+        return (items, work)
+    }
+
+    /// An explicit prose reference at `i`: a book name followed
+    /// by a chapter:verse body (with lists, ranges and ";"
+    /// continuations), or a book name and a bare chapter number
+    /// ("Ps 33").
+    private static func matchExplicit(
+        _ chars: [Character], at i: Int, context: DetContext)
+        -> (items: [(start: Int, end: Int, target: ScriptureReferenceTarget)],
+            end: Int, context: DetContext)?
+    {
+        guard boundaryOK(chars, at: i),
+              let book = matchBook(chars, at: i) else { return nil }
+        let j = skipSpaces(chars, from: book.end)
+        guard j > book.end, j < chars.count, chars[j].isNumber else { return nil }
+        let runEnd = trimRun(chars, from: j, end: extractRun(chars, from: j))
+        guard runEnd > j else { return nil }
+        let runText = String(chars[j ..< runEnd])
+        if !runText.contains(":") {
+            // Chapter-only: a bare number, nothing else.
+            guard runText.allSatisfy({ $0.isNumber }),
+                  let num = Int(runText),
+                  num >= 1,
+                  num <= Versification.kjv.books[book.overall].chapters
+            else { return nil }
+            var work = context
+            work.overall = book.overall
+            work.chapter = num
+            let target = ScriptureReferenceTarget(
+                testament: book.overall < 39 ? 1 : 2,
+                book: book.overall < 39 ? book.overall + 1 : book.overall - 39 + 1,
+                chapter: num, verses: [])
+            return ([(i, runEnd, target)], runEnd, work)
+        }
+        guard let parsed = parseRunItems(
+            chars, runStart: j, runEnd: runEnd,
+            firstBook: (book.overall, book.canonical, i), context: context)
+        else { return nil }
+        return (parsed.items, runEnd, parsed.context)
+    }
+
+    /// A contextual prose reference at `i` (commentaries only):
+    /// "Chapter N" / "ch. N" in the context's book, or "Verse N"
+    /// / "Verses N-M" / "ver. N" / "v. N" in its chapter.
+    private static func matchContextual(
+        _ chars: [Character], at i: Int, context: DetContext)
+        -> (items: [(start: Int, end: Int, target: ScriptureReferenceTarget)],
+            end: Int, context: DetContext)?
+    {
+        guard let overall = context.overall,
+              boundaryOK(chars, at: i) else { return nil }
+        let (word, e) = readWord(chars, at: i)
+        let lw = word.lowercased()
+        if lw == "chapter" || (lw == "ch" && e < chars.count && chars[e] == ".") {
+            var j = lw == "ch" ? e + 1 : e
+            let beforeSpaces = j
+            j = skipSpaces(chars, from: j)
+            guard j > beforeSpaces else { return nil }
+            let (digits, de) = readWord(chars, at: j)
+            guard !digits.isEmpty, digits.allSatisfy({ $0.isNumber }),
+                  let num = Int(digits),
+                  num >= 1,
+                  num <= Versification.kjv.books[overall].chapters
+            else { return nil }
+            // "ch. 5:1" is a bare chapter:verse, not a chapter
+            // reference; leave it to the parenthesised form.
+            guard de >= chars.count || chars[de] != ":" else { return nil }
+            var work = context
+            work.chapter = num
+            let target = ScriptureReferenceTarget(
+                testament: overall < 39 ? 1 : 2,
+                book: overall < 39 ? overall + 1 : overall - 39 + 1,
+                chapter: num, verses: [])
+            return ([(i, de, target)], de, work)
+        }
+        let isVerseWord = lw == "verse" || lw == "verses"
+        let isVer = (lw == "ver" || lw == "v")
+            && e < chars.count && chars[e] == "."
+        guard isVerseWord || isVer else { return nil }
+        var j = isVer ? e + 1 : e
+        let beforeSpaces = j
+        j = skipSpaces(chars, from: j)
+        guard j > beforeSpaces, j < chars.count, chars[j].isNumber
+        else { return nil }
+        let runEnd = trimRun(chars, from: j, end: extractRun(chars, from: j))
+        guard runEnd > j else { return nil }
+        let runText = String(chars[j ..< runEnd])
+        guard !runText.contains(":") else { return nil }
+        var sub = Context(overall: overall, chapter: context.chapter)
+        guard let target = parseItem(runText, context: &sub) else { return nil }
+        var work = context
+        work.chapter = sub.chapter
+        return ([(i, runEnd, target)], runEnd, work)
+    }
+
+    /// A parenthesised chapter:verse reference at `i`
+    /// (commentaries only): "(5:9-16)", "(22:18)" — the
+    /// parentheses stay text; the items inside resolve against
+    /// the context.
+    private static func matchParenthesised(
+        _ chars: [Character], at i: Int, context: DetContext)
+        -> (items: [(start: Int, end: Int, target: ScriptureReferenceTarget)],
+            end: Int, context: DetContext)?
+    {
+        guard context.overall != nil, chars[i] == "(" else { return nil }
+        let j = skipSpaces(chars, from: i + 1)
+        guard j < chars.count, chars[j].isNumber else { return nil }
+        let runEnd = trimRun(chars, from: j, end: extractRun(chars, from: j))
+        guard runEnd > j else { return nil }
+        let k = skipSpaces(chars, from: runEnd)
+        guard k < chars.count, chars[k] == ")" else { return nil }
+        let runText = String(chars[j ..< runEnd])
+        guard runText.contains(":") else { return nil }
+        guard let parsed = parseRunItems(chars, runStart: j, runEnd: runEnd,
+                                          firstBook: nil, context: context)
+        else { return nil }
+        return (parsed.items, runEnd, parsed.context)
+    }
+
+    // MARK: - Reference URLs
+
+    /// The link a reference segment carries ("ref://target?...");
+    /// the app's openURL interceptions turn it back into a
+    /// target with `target(from:)`.
+    public static func url(for target: ScriptureReferenceTarget) -> URL? {
+        URL(string: "ref://target?t=\(target.testament)&b=\(target.book)"
+            + "&c=\(target.chapter)"
+            + "&v=\(target.verses.map(String.init).joined(separator: ","))")
+    }
+
+    /// Inverse of `url(for:)`; nil for any other URL. A
+    /// chapter-only target carries an empty verse list.
+    public static func target(from url: URL) -> ScriptureReferenceTarget? {
+        guard url.scheme == "ref",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                  .queryItems
+        else { return nil }
+        func value(_ name: String) -> String? {
+            items.first { $0.name == name }?.value
+        }
+        guard let t = value("t").flatMap({ Int($0) }),
+              let b = value("b").flatMap({ Int($0) }),
+              let c = value("c").flatMap({ Int($0) }),
+              let v = value("v")
+        else { return nil }
+        let verses = v.split(separator: ",").compactMap { Int($0) }
+        return ScriptureReferenceTarget(testament: t, book: b,
+                                        chapter: c, verses: verses)
+    }
 }

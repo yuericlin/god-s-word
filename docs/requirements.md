@@ -329,9 +329,14 @@ Multiple (KJV Gen 1:1-2):
   HEBREW for 02986") or as a bare same-lexicon number in the
   body ("from 2986"); Greek entries can cite Hebrew entries
   and vice versa. Tapping opens the referenced entry in
-  place. Scripture citations ("(2 Sam. 23:20)", "25:25"),
-  word-glued digits ("H8674"), and the entry's own header
-  number are not links.
+  place. Scripture citations inside a dictionary entry are
+  tappable scripture links ("(2 Sam. 23:20)"), detected by
+  the same prose detection as commentary references
+  (REQ-AP-19, explicit book-named forms only) and opening
+  the reference chapter sheet (REQ-AP-20); a bare
+  chapter:verse with no book ("25:25"), word-glued digits
+  ("H8674"), and the entry's own header number are not
+  links.
 - **REQ-ST-8:** The dictionary view keeps a history of the
   entries viewed in the session, with back/forward arrows in
   a bottom bar: back returns to the previously viewed entry,
@@ -1002,11 +1007,26 @@ Multiple (KJV Gen 1:1-2):
   and the chapter-outline entries whose reference sits in the
   element's `passage` attribute. A range crossing into a later
   chapter targets its starting chapter with the verses it
-  covers there. Items that do not parse (margin markers such as
-  "*marg:", malformed data) stay plain text — a reference is
-  never guessed — and the entry's wording never changes.
-  Commentaries without scripRef markup render as plain text,
-  as before.
+  covers there. For OSIS commentaries (MHCC, Clarke) the
+  references come from the entry's `<reference>` elements,
+  their targets parsed from the `osisRef` attribute (ranges
+  included); an element whose osisRef does not parse (an
+  apocryphal book, malformed data) falls back to parsing its
+  display text, or stays plain. The text the markup does not
+  cover is scanned for references written as prose: a book
+  name or abbreviation (full names and two-word numbered
+  names included) with a chapter:verse body — ranges, verse
+  lists and semicolon continuations as above — or with a bare
+  chapter number, which targets the chapter; and, against the
+  entry's own passage, the contextual forms "Chapter N",
+  "Verse N" / "ver. N" and a parenthesised chapter:verse.
+  Every candidate is validated against the versification
+  (the book exists, the chapter and verses are in range);
+  citations of other works in the same shape (classical
+  literature, apocrypha) are not Bible books and stay plain.
+  Items that do not parse (margin markers such as "*marg:",
+  malformed data) stay plain text, and the entry's wording
+  never changes.
 - **REQ-AP-20:** Tapping a commentary reference opens a sheet
   showing the reference's whole chapter in the version being
   read. The same sheet is what a Recents entry (REQ-AP-11) and
