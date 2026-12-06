@@ -13,11 +13,11 @@ struct StrongsDefinitionView: View {
     let key: String
     /// The version scripture citations open in; without one,
     /// citations render as plain text.
-    var version: BibleVersion? = nil
+    let version: BibleVersion?
     /// What "Read chapter" in a citation's chapter sheet does
     /// beyond closing this view (the panel jumps the reader to
     /// the target); nil where no jump is available.
-    var onJumpToReference: ((ScriptureReferenceTarget) -> Void)? = nil
+    let onJumpToReference: ((ScriptureReferenceTarget) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var personalData: PersonalData
     @State private var currentKey: String
@@ -38,8 +38,12 @@ struct StrongsDefinitionView: View {
         }
     }
 
-    init(key: String) {
+    init(key: String, version: BibleVersion? = nil,
+         onJumpToReference: ((ScriptureReferenceTarget) -> Void)? = nil)
+    {
         self.key = key
+        self.version = version
+        self.onJumpToReference = onJumpToReference
         _currentKey = State(initialValue: key)
     }
 
