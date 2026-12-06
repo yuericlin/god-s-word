@@ -24,6 +24,8 @@ struct ReaderView: View {
     @State private var loadError: String?
     @State private var showingSettings = false
     @State private var showingFullSettings = false
+    @State private var showingSearch = false
+    @State private var searchSession = SearchSession()
 
     @State private var showingBookChapterPicker = false
     @State private var showingBookmarks = false
@@ -547,6 +549,10 @@ struct ReaderView: View {
             adoptReimportedVersion()
         }) {
             SettingsView(history: history, onClose: { showingFullSettings = false })
+        }
+        .sheet(isPresented: $showingSearch) {
+            BibleSearchView(history: history, session: searchSession)
+                .environmentObject(personalData)
         }
         .sheet(isPresented: $showingBookChapterPicker) {
             BookChapterPickerSheet(history: history) { t, b, c in
@@ -1409,6 +1415,11 @@ struct ReaderView: View {
                     Button { panelCollapsed.toggle() } label: {
                         Label(panelCollapsed ? "Show Panel" : "Hide Panel",
                               systemImage: panelCollapsed ? "chevron.up" : "chevron.down")
+                    }
+                    .labelStyle(.iconOnly)
+                    // Search (REQ-SE-1), next to the panel toggle.
+                    Button { showingSearch = true } label: {
+                        Label("Search", systemImage: "magnifyingglass")
                     }
                     .labelStyle(.iconOnly)
                     if !selectedVerses.isEmpty {

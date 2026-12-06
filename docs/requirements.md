@@ -1610,3 +1610,39 @@ Multiple (KJV Gen 1:1-2):
   usual. (Without the declaration, iOS suspends the
   app when the user switches away and the voice
   stops — device report Dec 2, 2026.)
+
+## 22. Search
+
+- **REQ-SE-1:** The reader's bottom control row carries a
+  magnifying-glass Search button next to the panel toggle.
+  It opens the search sheet for the version being read.
+- **REQ-SE-2:** The search sheet has a query field with a
+  magnifying-glass search button beside it, and a scope
+  picker: Entire Bible, Old Testament, New Testament, or
+  Current Book (the book being read when the search runs).
+- **REQ-SE-3:** A verse matches when its text contains the
+  query as a phrase, case-insensitively (`BibleSearch` in
+  SwordReader, unit-tested). Results show 100 verses at a
+  time in Bible order with a Load More button for the next
+  100, and a count line ("Showing X of Y verses in Z
+  books · {version}").
+- **REQ-SE-4:** Results are grouped by book in Bible order,
+  each group a line of clickable references
+  ("John 3:16, 5:7; Acts 20:11"). Tapping one opens the
+  reference chapter sheet (REQ-AP-20) with that verse
+  highlighted; its Read Chapter jumps the reader to the
+  verse and closes the search sheet.
+- **REQ-SE-5:** The last search is remembered — query,
+  scope, results and how many were shown — across sheet
+  openings and app launches. The memory belongs to the
+  version it was run in; in another version the query and
+  scope carry over and the results are re-derived from
+  that version's index when it exists.
+- **REQ-SE-6:** Searching runs against a per-version index
+  of the version's full verse text, stored on device. The
+  first search in a version asks the user to confirm
+  building its index (a progress display with Cancel;
+  a cancelled build stores nothing). An index stays valid
+  while its fingerprint matches the version's data; a
+  module re-download or a private version re-import
+  invalidates it, and the next search asks again.
