@@ -202,6 +202,62 @@ final class ScriptureReferencesTests: XCTestCase {
                        [target(1, 22, 5, [1, 2, 3])])
     }
 
+    // Clarke's Matthew 6 chapter outline: the module writes
+    // the short OSIS book ids ("Mat", not "Matt") in both the
+    // osisRef attribute and the display text. Before the short
+    // forms joined the token tables, none of these elements
+    // resolved — 10,040 of Clarke's 32,783 reference elements
+    // were dead this way (measured on the module itself).
+    func testOsisShortBookIDs() {
+        let segments = ScriptureReferences.segments(
+            plain: "Of alms-giving, Mat 6:1-5. Of prayer, Mat 6:6-8.",
+            raw: "Of alms-giving, <reference osisRef=\"Mat.6.1-Mat.6.5\">Mat 6:1-5</reference>. "
+                + "Of prayer, <reference osisRef=\"Mat.6.6-Mat.6.8\">Mat 6:6-8</reference>.",
+            testament: 2, book: 1, chapter: 6)
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(2, 1, 6, [1, 2, 3, 4, 5]),
+            target(2, 1, 6, [6, 7, 8]),
+        ])
+    }
+
+    // More of Clarke's short ids, across both testaments.
+    func testOsisShortBookIDsAcrossBooks() {
+        let segments = ScriptureReferences.segments(
+            plain: "Exo 12:1; Act 2:38; Luk 2:7; Jde 1:3",
+            raw: "<reference osisRef=\"Exo.12.1\">Exo 12:1</reference>; "
+                + "<reference osisRef=\"Act.2.38\">Act 2:38</reference>; "
+                + "<reference osisRef=\"Luk.2.7\">Luk 2:7</reference>; "
+                + "<reference osisRef=\"Jde.1.3\">Jde 1:3</reference>",
+            testament: 1, book: 1, chapter: 1)
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(1, 2, 12, [1]),
+            target(2, 5, 2, [38]),
+            target(2, 3, 2, [7]),
+            target(2, 26, 1, [3]),
+        ])
+    }
+
+    // The short forms also resolve written as prose, with no
+    // markup (commentary running text cites this way too).
+    func testProseShortBookForms() {
+        let segments = ScriptureReferences.segments(
+            plain: "Of alms-giving, Mat 6:1-5, and see Luk 2:7.",
+            raw: "Of alms-giving, Mat 6:1-5, and see Luk 2:7.",
+            testament: 2, book: 1, chapter: 6)
+        XCTAssertEqual(references(in: segments).map(\.target), [
+            target(2, 1, 6, [1, 2, 3, 4, 5]),
+            target(2, 3, 2, [7]),
+        ])
+    }
+
+    // The added tokens are ordinary words too: with no
+    // chapter:verse body after them they stay plain text.
+    func testShortFormsWithoutNumbersStayText() {
+        let segments = ScriptureReferences.detectReferences(
+            in: "an act of kindness, a mat on the floor, a jam jar")
+        XCTAssertTrue(references(in: segments).isEmpty)
+    }
+
     // An osisRef naming a book outside the versification
     // (apocrypha) does not parse, and neither does its display.
     func testOsisApocryphaStaysText() {
