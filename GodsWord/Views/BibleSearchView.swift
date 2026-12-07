@@ -164,10 +164,6 @@ struct BibleSearchView: View {
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Reset") { resetSearch() }
-                        .disabled(building)
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
@@ -218,6 +214,12 @@ struct BibleSearchView: View {
             .buttonStyle(.bordered)
             .disabled(building
                 || session.query.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button { resetSearch() } label: {
+                Label("Reset", systemImage: "arrow.counterclockwise")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .disabled(building)
         }
     }
 

@@ -1658,8 +1658,9 @@ Multiple (KJV Gen 1:1-2):
   read. The version and book being read only supply the
   values shown before any are picked. Picking another
   version re-derives the results from its index when it
-  has one. A Reset button forgets the remembered search
-  entirely, back to those defaults, to start a new one.
+  has one. A Reset button beside the search button
+  forgets the remembered search entirely, back to those
+  defaults, to start a new one.
 - **REQ-SE-6:** Searching runs against a per-version index
   of the version's full verse text, stored on device: a
   SQLite database with a verses table and an FTS5 trigram
