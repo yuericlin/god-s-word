@@ -1622,15 +1622,18 @@ Multiple (KJV Gen 1:1-2):
   It opens the search sheet for the version being read.
 - **REQ-SE-2:** The search sheet has a query field with a
   magnifying-glass search button beside it, and a scope
-  picker: Entire Bible, Old Testament, New Testament,
-  Current Book (the book being read when the search runs),
-  or Specific Book — a book picker under the scope row
-  lists every book in Bible order, named by the version
-  being searched, and the search runs in the picked book
-  only. The pick is remembered with the scope (REQ-SE-5)
-  as an overall book index, so the same book is meant in
-  every version; until one is picked, the current book is
-  shown.
+  picker: Entire Bible, Old Testament, New Testament, or
+  Book, and a Version row naming the version the search
+  runs in, picked from the installed versions. Choosing
+  Book presents the book list — every book in Bible
+  order, named by the search's version — with the book
+  being read preset, to pick from; a Book row under the
+  scope row then shows the pick and can change it, and
+  the search runs in that book only. (There is no Current
+  Book scope: the preset is what it meant, without a
+  scope whose book moves as reading moves on.) The
+  version and book picks are remembered with the search
+  (REQ-SE-5), as a version id and an overall book index.
 - **REQ-SE-3:** A verse matches when its text contains the
   query as a phrase, case-insensitively. Queries of three
   or more characters run on the index's FTS5 trigram table
@@ -1647,11 +1650,16 @@ Multiple (KJV Gen 1:1-2):
   highlighted; its Read Chapter jumps the reader to the
   verse and closes the search sheet.
 - **REQ-SE-5:** The last search is remembered — query,
-  scope, results and how many were shown — across sheet
-  openings and app launches. The memory belongs to the
-  version it was run in; in another version the query and
-  scope carry over and the results are re-derived from
-  that version's index when it exists.
+  scope, version, book, results and how many were shown —
+  across sheet openings and app launches, as one search,
+  not one per version: the search names its own version
+  and book, and its results are re-derived from that
+  version's index on open, whatever version is being
+  read. The version and book being read only supply the
+  values shown before any are picked. Picking another
+  version re-derives the results from its index when it
+  has one. A Reset button forgets the remembered search
+  entirely, back to those defaults, to start a new one.
 - **REQ-SE-6:** Searching runs against a per-version index
   of the version's full verse text, stored on device: a
   SQLite database with a verses table and an FTS5 trigram
