@@ -219,6 +219,7 @@ struct BibleSearchView: View {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.bordered)
+            .tint(.red)
             .disabled(building)
         }
     }
