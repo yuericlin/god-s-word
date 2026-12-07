@@ -29,10 +29,15 @@ enum SearchScope: String, CaseIterable {
 /// so nothing stale is kept.
 @Observable
 final class SearchSession {
+    /// Results are shown this many verses at a time (REQ-SE-3).
+    /// (Lives on the session, not the view: the view is
+    /// main-actor isolated, the session is not.)
+    static let pageSize = 100
+
     var query = ""
     var scope: SearchScope = .all
     var hits: [BibleSearch.Hit] = []
-    var shownCount = BibleSearchView.pageSize
+    var shownCount = SearchSession.pageSize
     var resultVersionID: String?
     var resultBookOverall: Int?
     var hasResults = false
@@ -46,7 +51,7 @@ final class SearchSession {
         {
             scope = saved
         }
-        shownCount = max(BibleSearchView.pageSize,
+        shownCount = max(SearchSession.pageSize,
                          defaults.integer(forKey: "gw.search.shown.v1"))
         resultVersionID = defaults.string(forKey: "gw.search.version.v1")
         let book = defaults.integer(forKey: "gw.search.book.v1")
@@ -65,9 +70,6 @@ final class SearchSession {
 }
 
 struct BibleSearchView: View {
-    /// Results are shown this many verses at a time (REQ-SE-3).
-    static let pageSize = 100
-
     let history: ReadingHistory
     let session: SearchSession
     @Environment(\.dismiss) private var dismiss
@@ -351,7 +353,7 @@ struct BibleSearchView: View {
         }
         session.hits = hits
         if !restore {
-            session.shownCount = Self.pageSize
+            session.shownCount = SearchSession.pageSize
             session.resultVersionID = version.id
             session.resultBookOverall = session.scope == .currentBook
                 ? currentOverall : nil
@@ -362,7 +364,7 @@ struct BibleSearchView: View {
     }
 
     private func loadMore() {
-        session.shownCount += Self.pageSize
+        session.shownCount += SearchSession.pageSize
         session.save()
     }
 }
