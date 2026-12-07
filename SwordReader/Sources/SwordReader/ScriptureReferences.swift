@@ -428,7 +428,11 @@ public enum ScriptureReferences {
     /// case-insensitively ("ge", "Ge", "Gen", "Josh", "1Sa", …).
     /// The table covers every token TSK uses (enumerated from the
     /// module itself) plus the OSIS book ids and common variants,
-    /// so other ThML commentaries resolve too.
+    /// so other ThML commentaries resolve too. It also carries
+    /// the short OSIS ids ("Mat", "Exo", "Act", ...) that Clarke
+    /// uses in both osisRef attributes and display text; without
+    /// them 10,040 of Clarke's 32,783 reference elements resolved
+    /// through neither the attribute nor the display fallback.
     private static func bookIndex(forToken token: String) -> Int? {
         bookTokens[token.lowercased()]
     }
@@ -436,13 +440,13 @@ public enum ScriptureReferences {
     private static let bookTokens: [String: Int] = {
         let table: [(Int, [String])] = [
             (0, ["ge", "gen", "genesis"]),
-            (1, ["ex", "exod", "exodus"]),
+            (1, ["ex", "exo", "exod", "exodus"]),
             (2, ["le", "lev", "leviticus"]),
             (3, ["nu", "num", "numbers"]),
-            (4, ["de", "deut", "deuteronomy"]),
+            (4, ["de", "deu", "deut", "deuteronomy"]),
             (5, ["jos", "josh", "joshua"]),
-            (6, ["jud", "judg", "judges"]),
-            (7, ["ru", "ruth"]),
+            (6, ["jud", "jdg", "judg", "judges"]),
+            (7, ["ru", "rut", "ruth"]),
             (8, ["1sa", "1sam", "1samuel"]),
             (9, ["2sa", "2sam", "2samuel"]),
             (10, ["1ki", "1kings"]),
@@ -451,11 +455,11 @@ public enum ScriptureReferences {
             (13, ["2ch", "2chr", "2chronicles"]),
             (14, ["ezr", "ezra"]),
             (15, ["ne", "neh", "nehemiah"]),
-            (16, ["es", "esth", "esther"]),
+            (16, ["es", "est", "esth", "esther"]),
             (17, ["job"]),
             (18, ["ps", "psa", "psalm", "psalms"]),
-            (19, ["pr", "prov", "proverbs"]),
-            (20, ["ec", "eccl", "ecclesiastes"]),
+            (19, ["pr", "pro", "prov", "proverbs"]),
+            (20, ["ec", "ecc", "eccl", "ecclesiastes"]),
             (21, ["so", "song", "cant"]),
             (22, ["isa", "isaiah"]),
             (23, ["jer", "jeremiah"]),
@@ -464,42 +468,42 @@ public enum ScriptureReferences {
             (26, ["da", "dan", "daniel"]),
             (27, ["ho", "hos", "hosea"]),
             (28, ["joe", "joel"]),
-            (29, ["am", "amos"]),
-            (30, ["ob", "obad", "obadiah"]),
+            (29, ["am", "amo", "amos"]),
+            (30, ["ob", "oba", "obad", "obadiah"]),
             (31, ["jon", "jonah"]),
             (32, ["mic", "micah"]),
             (33, ["na", "nah", "nahum"]),
             (34, ["hab", "habakkuk"]),
             (35, ["zep", "zeph", "zephaniah"]),
             (36, ["hag", "haggai"]),
-            (37, ["zec", "zech", "zechariah"]),
+            (37, ["zac", "zec", "zech", "zechariah"]),
             (38, ["mal", "malachi"]),
-            (39, ["mt", "matt", "matthew"]),
-            (40, ["mr", "mark"]),
-            (41, ["lu", "luke"]),
+            (39, ["mt", "mat", "matt", "matthew"]),
+            (40, ["mr", "mar", "mark"]),
+            (41, ["lu", "luk", "luke"]),
             (42, ["joh", "john"]),
-            (43, ["ac", "acts"]),
+            (43, ["ac", "act", "acts"]),
             (44, ["ro", "rom", "romans"]),
             (45, ["1co", "1cor"]),
             (46, ["2co", "2cor"]),
             (47, ["ga", "gal", "galatians"]),
             (48, ["eph", "ephesians"]),
-            (49, ["php", "phil", "philippians"]),
+            (49, ["php", "phi", "phil", "philippians"]),
             (50, ["col", "colossians"]),
-            (51, ["1th", "1thess"]),
-            (52, ["2th", "2thess"]),
+            (51, ["1th", "1thes", "1thess"]),
+            (52, ["2th", "2thes", "2thess"]),
             (53, ["1ti", "1tim"]),
             (54, ["2ti", "2tim"]),
             (55, ["tit", "titus"]),
-            (56, ["phm", "phlm", "philemon"]),
+            (56, ["phm", "plm", "phlm", "philemon"]),
             (57, ["heb", "hebrews"]),
-            (58, ["jas", "james"]),
+            (58, ["jas", "jam", "james"]),
             (59, ["1pe", "1pet", "1peter"]),
             (60, ["2pe", "2pet", "2peter"]),
             (61, ["1jo", "1jn", "1john"]),
             (62, ["2jo", "2jn", "2john"]),
             (63, ["3jo", "3jn", "3john"]),
-            (64, ["jude"]),
+            (64, ["jde", "jude"]),
             (65, ["re", "rev", "revelation"]),
         ]
         var out: [String: Int] = [:]
@@ -520,6 +524,13 @@ public enum ScriptureReferences {
             out[book.osis.lowercased()] = index
         }
         out["sol"] = 21
+        // Modules write the same abbreviations in osisRef
+        // attributes as in display text (Clarke's "Mat.6.1"
+        // above all), so every book token is accepted here
+        // too; each token names the same book in both tables.
+        for (token, index) in bookTokens where out[token] == nil {
+            out[token] = index
+        }
         return out
     }()
 

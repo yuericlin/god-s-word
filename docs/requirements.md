@@ -1011,7 +1011,10 @@ Multiple (KJV Gen 1:1-2):
   covers there. For OSIS commentaries (MHCC, Clarke) the
   references come from the entry's `<reference>` elements,
   their targets parsed from the `osisRef` attribute (ranges
-  included); an element whose osisRef does not parse (an
+  included). Book ids may be the long OSIS ids (Matt, Exod)
+  or the short forms some modules use throughout (Mat, Exo,
+  Act), in the attribute and the display alike; both are
+  accepted. An element whose osisRef does not parse (an
   apocryphal book, malformed data) falls back to parsing its
   display text, or stays plain. The text the markup does not
   cover is scanned for references written as prose: a book
