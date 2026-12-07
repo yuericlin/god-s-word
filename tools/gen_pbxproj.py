@@ -31,6 +31,7 @@ sources = [
     "GodsWord/Services/BibleSource.swift",
     "GodsWord/Services/CommentaryService.swift",
     "GodsWord/Services/SpeechService.swift",
+    "GodsWord/Services/SearchIndexService.swift",
     "GodsWord/Views/LibraryView.swift",
     "GodsWord/Views/BooksView.swift",
     "GodsWord/Views/ChaptersView.swift",
@@ -49,6 +50,7 @@ sources = [
     "GodsWord/Views/LicenseNoticeView.swift",
     "GodsWord/Views/AssignBookmarkView.swift",
     "GodsWord/Views/AuxiliaryPanelView.swift",
+    "GodsWord/Views/BibleSearchView.swift",
 ]
 resources = [
     "GodsWord/Assets.xcassets",
@@ -281,8 +283,8 @@ common_target = {
     "DEVELOPMENT_TEAM": '""',
     "INFOPLIST_FILE": "GodsWord/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "1.2.30",
-    "CURRENT_PROJECT_VERSION": "36",
+    "MARKETING_VERSION": "1.2.31",
+    "CURRENT_PROJECT_VERSION": "37",
     "PRODUCT_BUNDLE_IDENTIFIER": "com.lys.godsword",
     "PRODUCT_NAME": '"$(TARGET_NAME)"',
     "SWIFT_EMIT_LOC_STRINGS": "YES",
