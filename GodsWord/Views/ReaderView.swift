@@ -1014,13 +1014,15 @@ struct ReaderView: View {
     /// flag per note covering the verse — its own note, plus the
     /// chapter's at verse 1 and the book's at chapter 1 verse 1 —
     /// each tappable to open its note (REQ-NT-6). The flags are
-    /// drawn at 1.5 times the reading size, bottom-aligned on
-    /// the baseline (not raised).
+    /// drawn at the reading size and pushed down 0.2 em, so the
+    /// flag's bottom meets the characters' bottom (the ⚑ glyph
+    /// sits high in its font box and otherwise floats).
     private func attributedNoteFlags(for verse: Int) -> AttributedString {
         var out = AttributedString("")
         for flag in noteFlags(for: verse) {
             var run = AttributedString("⚑")
-            run.font = .system(size: personalData.fontSize * 1.5, design: .serif)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+            run.baselineOffset = -personalData.fontSize * 0.2
             run.foregroundColor = .blue
             run.underlineStyle = []
             switch flag {
