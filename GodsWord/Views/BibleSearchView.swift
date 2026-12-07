@@ -11,7 +11,7 @@ import SwordReader
 
 /// The search scope (REQ-SE-2).
 enum SearchScope: String, CaseIterable {
-    case all, oldTestament, newTestament, currentBook
+    case all, oldTestament, newTestament, currentBook, specificBook
 
     var label: String {
         switch self {
@@ -19,6 +19,7 @@ enum SearchScope: String, CaseIterable {
         case .oldTestament: return "Old Testament"
         case .newTestament: return "New Testament"
         case .currentBook: return "Current Book"
+        case .specificBook: return "Specific Book"
         }
     }
 }
@@ -36,6 +37,11 @@ final class SearchSession {
 
     var query = ""
     var scope: SearchScope = .all
+    /// The book the Specific Book scope searches (an overall
+    /// index, so the same book is meant in every version);
+    /// nil until one is picked, which reads as the current
+    /// book.
+    var scopeBookOverall: Int?
     var hits: [BibleSearch.Hit] = []
     var shownCount = SearchSession.pageSize
     var resultVersionID: String?
@@ -53,6 +59,8 @@ final class SearchSession {
         }
         shownCount = max(SearchSession.pageSize,
                          defaults.integer(forKey: "gw.search.shown.v1"))
+        let scopeBook = defaults.integer(forKey: "gw.search.scopebook.v1")
+        scopeBookOverall = scopeBook > 0 ? scopeBook - 1 : nil
         resultVersionID = defaults.string(forKey: "gw.search.version.v1")
         let book = defaults.integer(forKey: "gw.search.book.v1")
         resultBookOverall = book > 0 ? book - 1 : nil
@@ -62,6 +70,8 @@ final class SearchSession {
     func save() {
         defaults.set(query, forKey: "gw.search.query.v1")
         defaults.set(scope.rawValue, forKey: "gw.search.scope.v1")
+        defaults.set((scopeBookOverall ?? -1) + 1,
+                     forKey: "gw.search.scopebook.v1")
         defaults.set(shownCount, forKey: "gw.search.shown.v1")
         defaults.set(resultVersionID, forKey: "gw.search.version.v1")
         defaults.set((resultBookOverall ?? -1) + 1, forKey: "gw.search.book.v1")
@@ -103,6 +113,7 @@ struct BibleSearchView: View {
             VStack(spacing: 12) {
                 searchBar
                 scopeRow
+                bookScopeRow
                 Divider()
                 resultsArea
             }
@@ -176,6 +187,34 @@ struct BibleSearchView: View {
             .pickerStyle(.menu)
             .disabled(building)
         }
+    }
+
+    /// The Specific Book scope's book picker: every book in
+    /// Bible order, named by the version being searched. The
+    /// pick is the session's scope book; until one is picked
+    /// the row shows the current book.
+    @ViewBuilder
+    private var bookScopeRow: some View {
+        if session.scope == .specificBook {
+            HStack {
+                Text("Book").foregroundStyle(.secondary)
+                Spacer()
+                Picker("Book", selection: scopeBookBind) {
+                    ForEach(0 ..< 66, id: \.self) { overall in
+                        Text(version.bookName(overall: overall))
+                            .tag(overall)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .disabled(building)
+            }
+        }
+    }
+
+    private var scopeBookBind: Binding<Int> {
+        Binding(get: { session.scopeBookOverall ?? currentOverall },
+                set: { session.scopeBookOverall = $0 })
     }
 
     @ViewBuilder
@@ -343,6 +382,12 @@ struct BibleSearchView: View {
             testament = nil
             book = restore ? (session.resultBookOverall ?? currentOverall)
                 : currentOverall
+        case .specificBook:
+            // The pick is remembered session state, so a
+            // restore searches the same book, not the book
+            // being read now.
+            testament = nil
+            book = session.scopeBookOverall ?? currentOverall
         }
         guard let hits = SearchIndexService.shared.search(
             for: version, query: session.query,

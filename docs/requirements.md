@@ -1622,8 +1622,15 @@ Multiple (KJV Gen 1:1-2):
   It opens the search sheet for the version being read.
 - **REQ-SE-2:** The search sheet has a query field with a
   magnifying-glass search button beside it, and a scope
-  picker: Entire Bible, Old Testament, New Testament, or
-  Current Book (the book being read when the search runs).
+  picker: Entire Bible, Old Testament, New Testament,
+  Current Book (the book being read when the search runs),
+  or Specific Book — a book picker under the scope row
+  lists every book in Bible order, named by the version
+  being searched, and the search runs in the picked book
+  only. The pick is remembered with the scope (REQ-SE-5)
+  as an overall book index, so the same book is meant in
+  every version; until one is picked, the current book is
+  shown.
 - **REQ-SE-3:** A verse matches when its text contains the
   query as a phrase, case-insensitively. Queries of three
   or more characters run on the index's FTS5 trigram table
