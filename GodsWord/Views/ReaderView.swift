@@ -51,6 +51,10 @@ struct ReaderView: View {
     /// Verse picker: tap a verse to select it (light sky blue highlight).
     /// Selection is by verse number, so it survives version changes.
     @State private var selectedVerses: Set<Int> = []
+    /// The text the selection bar's Copy action last put on
+    /// the clipboard; the Copy glyph's tint compares the
+    /// live clipboard against it (see `selectionCopied`).
+    @State private var lastCopiedString: String?
     /// Verse a note jump wants scrolled into view (REQ-NT-21).
     @State private var scrollTargetVerse: Int? = nil
     /// The sync channel to the auxiliary panel's Parallel tab
@@ -1282,6 +1286,37 @@ struct ReaderView: View {
         }
     }
 
+    /// Whether the clipboard still holds this selection's
+    /// copied text: the bar's Copy glyph then carries the
+    /// same yellow tint as Marker's active state. Changing
+    /// the selection, or copying anything else, clears it.
+    private var selectionCopied: Bool {
+        guard !selectedVerses.isEmpty,
+              let lastCopiedString else { return false }
+        return UIPasteboard.general.string == lastCopiedString
+            && lastCopiedString == selectionClipboardString()
+    }
+
+    /// Whether any note covers the selection's context — a
+    /// verse note covering a selected verse, the chapter
+    /// note, or the book note (the coverage the note flags
+    /// in the text are drawn from): the bar's Note glyph
+    /// then carries the same yellow tint.
+    private var selectionHasNotes: Bool {
+        guard !selectedVerses.isEmpty else { return false }
+        if personalData.bookNote(forKey: currentBookNoteKey) != nil {
+            return true
+        }
+        if personalData.chapterNote(forKey: currentChapterNoteKey) != nil {
+            return true
+        }
+        return selectedVerses.contains { verse in
+            !personalData.verseNoteKeys(
+                testament: history.testament, book: history.book,
+                chapter: history.chapter, verse: verse).isEmpty
+        }
+    }
+
     /// The selection bar's Bookmark action on an already
     /// bookmarked target (REQ-BM-13): deletes the bookmark(s)
     /// there, then clears the selection (mirrors Marker's
@@ -1479,19 +1514,24 @@ struct ReaderView: View {
     /// control's row. Icon-only — state is carried by the
     /// glyphs: a filled bookmark when a bookmark already sits at
     /// the selection's target, a yellow highlighter when every
-    /// selected verse already carries a highlight. Tapping
-    /// toggles, exactly as the old text bar did; VoiceOver keeps
-    /// the actions' names.
+    /// selected verse already carries a highlight. The same
+    /// yellow tints the filled bookmark, the Note glyph when a
+    /// note covers the selection's context, and the Copy glyph
+    /// while the clipboard holds the selection's copied text.
+    /// Tapping toggles, exactly as the old text bar did;
+    /// VoiceOver keeps the actions' names.
     @ViewBuilder
     private var selectionActionButtons: some View {
 
         Button { copySelectedVerses() } label: {
             Image(systemName: "square.on.square")
+                .foregroundStyle(selectionCopied ? Color.yellow : .primary)
         }
         .accessibilityLabel("Copy")
         if selectionBookmarked {
             Button { unmarkSelection() } label: {
                 Image(systemName: "bookmark.fill")
+                    .foregroundStyle(Color.yellow)
             }
             .accessibilityLabel("Bookmark")
         } else {
@@ -1517,6 +1557,7 @@ struct ReaderView: View {
         }
         Button { openNoteEditorForSelection() } label: {
             Image(systemName: "square.and.pencil")
+                .foregroundStyle(selectionHasNotes ? Color.yellow : .primary)
         }
         .accessibilityLabel("Note")
         Button { showingCompare = true } label: {
@@ -1571,7 +1612,9 @@ struct ReaderView: View {
 
     private func copySelectedVerses() {
         guard !selectedVerses.isEmpty else { return }
-        UIPasteboard.general.string = selectionClipboardString()
+        let text = selectionClipboardString()
+        UIPasteboard.general.string = text
+        lastCopiedString = text
     }
 
     /// [1,2,3,5] -> "1-3, 5"

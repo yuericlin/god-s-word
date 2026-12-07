@@ -557,8 +557,9 @@ Multiple (KJV Gen 1:1-2):
   clears the selection (mirrors Marker, REQ-HL-1). The button
   shows the bookmark glyph in both states (Nov 9, 2026: the
   row is icon-only, superseding the Nov 7, 2026 noun labels) —
-  filled when a bookmark already sits at the target, outline
-  otherwise; VoiceOver keeps the name "Bookmark". The reading
+  filled and tinted yellow — Marker's active tint
+  (REQ-HL-1) — when a bookmark already sits at the target,
+  outline otherwise; VoiceOver keeps the name "Bookmark". The reading
   area's long-press Assign Bookmark keeps targeting the
   chapter.
 - **REQ-BM-14:** The bookmarks panel's list is rearrangeable by
@@ -791,7 +792,15 @@ Multiple (KJV Gen 1:1-2):
   cannot scroll, so a second row spilled out of it). The
   **Compare** action — the split-rectangle glyph — is last
   before the close button (order: Copy / Bookmark / Marker /
-  Note / Compare).
+  Note / Compare). State in the row is carried by the
+  glyphs: Marker's yellow (REQ-HL-1) is the active tint,
+  and the same yellow tints the filled Bookmark glyph
+  (REQ-BM-13), the Note glyph when a note covers the
+  selection's context (a verse note covering a selected
+  verse, the chapter note, or the book note), and the
+  Copy glyph while the clipboard still holds the
+  selection's copied text — it clears when the selection
+  changes or anything else is copied.
 - **REQ-CM-2:** Compare opens a panel titled with the reference
   (`Book Chapter:Verses`, ranges compressed as in REQ-CP-5) showing the
   selected verses in each version, one section per version (short label plus
