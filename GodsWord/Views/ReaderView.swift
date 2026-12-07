@@ -1024,15 +1024,17 @@ struct ReaderView: View {
     /// flag per note covering the verse — its own note, plus the
     /// chapter's at verse 1 and the book's at chapter 1 verse 1 —
     /// each tappable to open its note (REQ-NT-6). The flags are
-    /// drawn at the reading size and pushed down 0.2 em, so the
-    /// flag's bottom meets the characters' bottom (the ⚑ glyph
-    /// sits high in its font box and otherwise floats).
+    /// drawn at 1.2x the reading size and pushed down 0.2 em of
+    /// the flag's size, so the flag's bottom meets the
+    /// characters' bottom (the ⚑ glyph sits high in its font
+    /// box and otherwise floats).
     private func attributedNoteFlags(for verse: Int) -> AttributedString {
         var out = AttributedString("")
         for flag in noteFlags(for: verse) {
             var run = AttributedString("⚑")
-            run.font = .system(size: personalData.fontSize, design: .serif)
-            run.baselineOffset = -personalData.fontSize * 0.2
+            run.font = .system(size: personalData.fontSize * 1.2,
+                               design: .serif)
+            run.baselineOffset = -personalData.fontSize * 1.2 * 0.2
             run.foregroundColor = .blue
             run.underlineStyle = []
             switch flag {
@@ -1287,9 +1289,11 @@ struct ReaderView: View {
     }
 
     /// Whether the clipboard still holds this selection's
-    /// copied text: the bar's Copy glyph then carries the
-    /// same yellow tint as Marker's active state. Changing
-    /// the selection, or copying anything else, clears it.
+    /// copied text: the bar's Copy glyph then shows filled,
+    /// in the same yellow as Marker's active state (the
+    /// Bookmark button's filled-and-yellow pattern).
+    /// Changing the selection, or copying anything else,
+    /// clears it.
     private var selectionCopied: Bool {
         guard !selectedVerses.isEmpty,
               let lastCopiedString else { return false }
@@ -1517,15 +1521,20 @@ struct ReaderView: View {
     /// selected verse already carries a highlight. The same
     /// yellow tints the filled bookmark, the Note glyph when a
     /// note covers the selection's context, and the Copy glyph
-    /// while the clipboard holds the selection's copied text.
+    /// — filled — while the clipboard holds the selection's
+    /// copied text.
     /// Tapping toggles, exactly as the old text bar did;
     /// VoiceOver keeps the actions' names.
     @ViewBuilder
     private var selectionActionButtons: some View {
 
         Button { copySelectedVerses() } label: {
-            Image(systemName: "square.on.square")
-                .foregroundStyle(selectionCopied ? Color.yellow : .primary)
+            if selectionCopied {
+                Image(systemName: "square.fill.on.square.fill")
+                    .foregroundStyle(Color.yellow)
+            } else {
+                Image(systemName: "square.on.square")
+            }
         }
         .accessibilityLabel("Copy")
         if selectionBookmarked {
@@ -1556,8 +1565,12 @@ struct ReaderView: View {
             .accessibilityLabel("Marker")
         }
         Button { openNoteEditorForSelection() } label: {
-            Image(systemName: "square.and.pencil")
-                .foregroundStyle(selectionHasNotes ? Color.yellow : .primary)
+            if selectionHasNotes {
+                Image(systemName: "square.and.pencil")
+                    .foregroundStyle(Color.yellow)
+            } else {
+                Image(systemName: "square.and.pencil")
+            }
         }
         .accessibilityLabel("Note")
         Button { showingCompare = true } label: {
