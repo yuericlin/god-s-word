@@ -1,32 +1,34 @@
-// BibleSearchView.swift — full-text search over the version
-// being read (REQ-SE-1..6). A sheet with a query field, a
-// scope picker and the matching verses as clickable reference
-// lists grouped by book; a tap opens the reference chapter
-// sheet (REQ-AP-20). The last query, scope and results are
-// remembered in the session, which ReaderView owns, and the
-// query and scope persist across launches.
+// BibleSearchView.swift — full-text search (REQ-SE-1..6).
+// A sheet with a query field, a scope picker, a version
+// row and the matching verses as clickable reference lists
+// grouped by book; a tap opens the reference chapter sheet
+// (REQ-AP-20). The search names its own version and book,
+// remembered in the session, which ReaderView owns; the
+// version and book being read only supply the values shown
+// before any are picked.
 
 import SwiftUI
 import SwordReader
 
 /// The search scope (REQ-SE-2).
 enum SearchScope: String, CaseIterable {
-    case all, oldTestament, newTestament, currentBook
+    case all, oldTestament, newTestament, specificBook
 
     var label: String {
         switch self {
         case .all: return "Entire Bible"
         case .oldTestament: return "Old Testament"
         case .newTestament: return "New Testament"
-        case .currentBook: return "Current Book"
+        case .specificBook: return "Book"
         }
     }
 }
 
 /// The remembered search (REQ-SE-5): the query, the scope,
-/// and enough of the outcome to restore the results exactly —
-/// they are re-derived from the version's index on restore,
-/// so nothing stale is kept.
+/// the version and book the search names, and enough of the
+/// outcome to restore the results exactly — they are
+/// re-derived from that version's index on restore, so
+/// nothing stale is kept.
 @Observable
 final class SearchSession {
     /// Results are shown this many verses at a time (REQ-SE-3).
@@ -36,10 +38,17 @@ final class SearchSession {
 
     var query = ""
     var scope: SearchScope = .all
+    /// The book the Book scope searches (an overall
+    /// index, so the same book is meant in every version);
+    /// nil until one is picked, which reads as the current
+    /// book.
+    var scopeBookOverall: Int?
     var hits: [BibleSearch.Hit] = []
     var shownCount = SearchSession.pageSize
-    var resultVersionID: String?
-    var resultBookOverall: Int?
+    /// The version this search runs in, by id; nil until a
+    /// search runs or a version is picked, which reads as
+    /// the version being read.
+    var versionID: String?
     var hasResults = false
 
     private let defaults = UserDefaults.standard
@@ -53,19 +62,46 @@ final class SearchSession {
         }
         shownCount = max(SearchSession.pageSize,
                          defaults.integer(forKey: "gw.search.shown.v1"))
-        resultVersionID = defaults.string(forKey: "gw.search.version.v1")
-        let book = defaults.integer(forKey: "gw.search.book.v1")
-        resultBookOverall = book > 0 ? book - 1 : nil
+        let scopeBook = defaults.integer(forKey: "gw.search.scopebook.v1")
+        scopeBookOverall = scopeBook > 0 ? scopeBook - 1 : nil
+        versionID = defaults.string(forKey: "gw.search.version.v1")
         hasResults = defaults.bool(forKey: "gw.search.has.v1")
+        // A scope saved by a build that still had Current
+        // Book meant the book that search ran in, kept as
+        // the result book; it is Book now, with
+        // that book as its pick.
+        if defaults.string(forKey: "gw.search.scope.v1") == "currentBook" {
+            scope = .specificBook
+            if scopeBookOverall == nil {
+                let book = defaults.integer(forKey: "gw.search.book.v1")
+                scopeBookOverall = book > 0 ? book - 1 : nil
+            }
+        }
     }
 
     func save() {
         defaults.set(query, forKey: "gw.search.query.v1")
         defaults.set(scope.rawValue, forKey: "gw.search.scope.v1")
+        defaults.set((scopeBookOverall ?? -1) + 1,
+                     forKey: "gw.search.scopebook.v1")
         defaults.set(shownCount, forKey: "gw.search.shown.v1")
-        defaults.set(resultVersionID, forKey: "gw.search.version.v1")
-        defaults.set((resultBookOverall ?? -1) + 1, forKey: "gw.search.book.v1")
+        defaults.set(versionID, forKey: "gw.search.version.v1")
         defaults.set(hasResults, forKey: "gw.search.has.v1")
+    }
+
+    /// Forget the remembered search entirely — query,
+    /// scope, version and book picks, and the results — so
+    /// the sheet falls back to the version and book being
+    /// read, ready to start a new search.
+    func reset() {
+        query = ""
+        scope = .all
+        versionID = nil
+        scopeBookOverall = nil
+        hits = []
+        shownCount = SearchSession.pageSize
+        hasResults = false
+        save()
     }
 }
 
@@ -73,13 +109,16 @@ struct BibleSearchView: View {
     let history: ReadingHistory
     let session: SearchSession
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.moduleStore) private var store
     @EnvironmentObject private var personalData: PersonalData
+    @State private var installedVersions: [BibleVersion] = []
     @State private var indexReady = false
     @State private var restored = false
     @State private var building = false
     @State private var buildProgress = 0.0
     @State private var buildTask: Task<Void, Never>?
     @State private var showingBuildConfirm = false
+    @State private var showingBookPicker = false
     @State private var needsResearch = false
     @State private var referenceLink: ReferenceLink?
 
@@ -92,7 +131,16 @@ struct BibleSearchView: View {
         }
     }
 
-    private var version: BibleVersion { history.version }
+    /// The version this search runs in: the remembered pick
+    /// while it is still installed, otherwise the version
+    /// being read.
+    private var version: BibleVersion {
+        if let id = session.versionID,
+           let picked = installedVersions.first(where: { $0.id == id }) {
+            return picked
+        }
+        return history.version
+    }
 
     private var currentOverall: Int {
         history.testament == 1 ? history.book - 1 : 39 + history.book - 1
@@ -103,6 +151,11 @@ struct BibleSearchView: View {
             VStack(spacing: 12) {
                 searchBar
                 scopeRow
+                    .sheet(isPresented: $showingBookPicker) {
+                        bookPickerSheet
+                    }
+                versionRow
+                bookScopeRow
                 Divider()
                 resultsArea
             }
@@ -136,6 +189,7 @@ struct BibleSearchView: View {
         })
         .sheet(item: $referenceLink) { link in
             ReferenceChapterView(version: link.version, target: link.target) {
+                history.version = link.version
                 history.testament = link.target.testament
                 history.book = link.target.book
                 history.chapter = link.target.chapter
@@ -160,6 +214,13 @@ struct BibleSearchView: View {
             .buttonStyle(.bordered)
             .disabled(building
                 || session.query.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button { resetSearch() } label: {
+                Label("Reset", systemImage: "arrow.counterclockwise")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .tint(.red)
+            .disabled(building)
         }
     }
 
@@ -167,7 +228,7 @@ struct BibleSearchView: View {
         HStack {
             Text("Scope").foregroundStyle(.secondary)
             Spacer()
-            Picker("Scope", selection: sessionBind(\.scope)) {
+            Picker("Scope", selection: scopeBind) {
                 ForEach(SearchScope.allCases, id: \.self) { scope in
                     Text(scope.label).tag(scope)
                 }
@@ -176,6 +237,121 @@ struct BibleSearchView: View {
             .pickerStyle(.menu)
             .disabled(building)
         }
+    }
+
+    /// The version the search runs in, picked from the
+    /// installed versions; the row shows the remembered pick,
+    /// or the version being read before any is picked.
+    /// Picking another version re-derives remembered results
+    /// from its index when it has one, so the results on
+    /// screen always belong to the version named.
+    private var versionRow: some View {
+        HStack {
+            Text("Version").foregroundStyle(.secondary)
+            Spacer()
+            Picker("Version", selection: versionBind) {
+                ForEach(installedVersions, id: \.id) { v in
+                    Text(v.shortLabel).tag(v.id)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .disabled(building)
+        }
+    }
+
+    private var versionBind: Binding<String> {
+        Binding(get: { version.id },
+                set: { newID in
+                    session.versionID = newID
+                    session.save()
+                    if session.hasResults {
+                        if SearchIndexService.shared.hasIndex(for: version) {
+                            indexReady = true
+                            performSearch(restore: true)
+                        } else {
+                            session.hits = []
+                            needsResearch = true
+                        }
+                    }
+                })
+    }
+
+    /// The Book scope's book picker: every book in
+    /// Bible order, named by the version being searched. The
+    /// pick is the session's scope book; until one is picked
+    /// the row shows the current book.
+    @ViewBuilder
+    private var bookScopeRow: some View {
+        if session.scope == .specificBook {
+            HStack {
+                Text("Book").foregroundStyle(.secondary)
+                Spacer()
+                Picker("Book", selection: scopeBookBind) {
+                    ForEach(0 ..< 66, id: \.self) { overall in
+                        Text(version.bookName(overall: overall))
+                            .tag(overall)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .disabled(building)
+            }
+        }
+    }
+
+    /// The scope picker's binding: choosing Book
+    /// presents the book list to pick from, so the scope is
+    /// never chosen without the book it means.
+    private var scopeBind: Binding<SearchScope> {
+        Binding(get: { session.scope },
+                set: { newScope in
+                    session.scope = newScope
+                    if newScope == .specificBook {
+                        // Preset to the book being read —
+                        // what Current Book used to mean —
+                        // then let the user pick from there.
+                        session.scopeBookOverall = currentOverall
+                        showingBookPicker = true
+                    }
+                })
+    }
+
+    /// The book list presented when Book is chosen:
+    /// every book in Bible order, named by the version being
+    /// searched, the effective pick checked. Tapping a book
+    /// picks it and dismisses; Done keeps the pick as it was.
+    private var bookPickerSheet: some View {
+        NavigationStack {
+            List(0 ..< 66, id: \.self) { overall in
+                Button {
+                    session.scopeBookOverall = overall
+                    showingBookPicker = false
+                } label: {
+                    HStack {
+                        Text(version.bookName(overall: overall))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        if overall == (session.scopeBookOverall
+                                       ?? currentOverall) {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Choose Book")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingBookPicker = false }
+                }
+            }
+        }
+    }
+
+    private var scopeBookBind: Binding<Int> {
+        Binding(get: { session.scopeBookOverall ?? currentOverall },
+                set: { session.scopeBookOverall = $0 })
     }
 
     @ViewBuilder
@@ -292,14 +468,24 @@ struct BibleSearchView: View {
     private func restore() {
         guard !restored else { return }
         restored = true
+        installedVersions = BibleVersion.allInstalled(in: store)
         indexReady = SearchIndexService.shared.hasIndex(for: version)
-        if session.hasResults, session.resultVersionID == version.id {
+        if session.hasResults {
             if indexReady {
                 performSearch(restore: true)
             } else {
                 needsResearch = true
             }
         }
+    }
+
+    /// Reset: forget the remembered search (the session
+    /// clears and saves itself) and show the sheet as it
+    /// first opens, against the version being read.
+    private func resetSearch() {
+        session.reset()
+        needsResearch = false
+        indexReady = SearchIndexService.shared.hasIndex(for: version)
     }
 
     private func runSearch() {
@@ -339,10 +525,12 @@ struct BibleSearchView: View {
             testament = 1; book = nil
         case .newTestament:
             testament = 2; book = nil
-        case .currentBook:
+        case .specificBook:
+            // The pick is remembered session state, so a
+            // restore searches the same book, not the book
+            // being read now.
             testament = nil
-            book = restore ? (session.resultBookOverall ?? currentOverall)
-                : currentOverall
+            book = session.scopeBookOverall ?? currentOverall
         }
         guard let hits = SearchIndexService.shared.search(
             for: version, query: session.query,
@@ -354,9 +542,7 @@ struct BibleSearchView: View {
         session.hits = hits
         if !restore {
             session.shownCount = SearchSession.pageSize
-            session.resultVersionID = version.id
-            session.resultBookOverall = session.scope == .currentBook
-                ? currentOverall : nil
+            session.versionID = version.id
         }
         session.hasResults = true
         needsResearch = false
