@@ -1621,8 +1621,11 @@ Multiple (KJV Gen 1:1-2):
   picker: Entire Bible, Old Testament, New Testament, or
   Current Book (the book being read when the search runs).
 - **REQ-SE-3:** A verse matches when its text contains the
-  query as a phrase, case-insensitively (`BibleSearch` in
-  SwordReader, unit-tested). Results show 100 verses at a
+  query as a phrase, case-insensitively. Queries of three
+  or more characters run on the index's FTS5 trigram table
+  (REQ-SE-6); shorter queries fall back to the `BibleSearch`
+  scan in SwordReader (unit-tested), which the trigram
+  table cannot answer. Results show 100 verses at a
   time in Bible order with a Load More button for the next
   100, and a count line ("Showing X of Y verses in Z
   books · {version}").
@@ -1639,7 +1642,10 @@ Multiple (KJV Gen 1:1-2):
   scope carry over and the results are re-derived from
   that version's index when it exists.
 - **REQ-SE-6:** Searching runs against a per-version index
-  of the version's full verse text, stored on device. The
+  of the version's full verse text, stored on device: a
+  SQLite database with a verses table and an FTS5 trigram
+  full-text table over it, so phrase search works in
+  scripts without word boundaries. The
   first search in a version asks the user to confirm
   building its index (a progress display with Cancel;
   a cancelled build stores nothing). An index stays valid

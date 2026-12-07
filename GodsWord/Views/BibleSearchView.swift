@@ -72,7 +72,7 @@ struct BibleSearchView: View {
     let session: SearchSession
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var personalData: PersonalData
-    @State private var entries: [BibleSearch.Entry]?
+    @State private var indexReady = false
     @State private var restored = false
     @State private var building = false
     @State private var buildProgress = 0.0
@@ -230,7 +230,7 @@ struct BibleSearchView: View {
                 Text(messageText)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                if entries == nil, !needsResearch {
+                if !indexReady, !needsResearch {
                     Text("The first search in a version builds its search index.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -290,10 +290,10 @@ struct BibleSearchView: View {
     private func restore() {
         guard !restored else { return }
         restored = true
-        entries = SearchIndexService.shared.storedEntries(for: version)
+        indexReady = SearchIndexService.shared.hasIndex(for: version)
         if session.hasResults, session.resultVersionID == version.id {
-            if let entries {
-                performSearch(entries: entries, restore: true)
+            if indexReady {
+                performSearch(restore: true)
             } else {
                 needsResearch = true
             }
@@ -303,11 +303,9 @@ struct BibleSearchView: View {
     private func runSearch() {
         guard !session.query.trimmingCharacters(in: .whitespaces).isEmpty
         else { return }
-        if let entries = entries
-            ?? SearchIndexService.shared.storedEntries(for: version)
-        {
-            self.entries = entries
-            performSearch(entries: entries, restore: false)
+        if indexReady || SearchIndexService.shared.hasIndex(for: version) {
+            indexReady = true
+            performSearch(restore: false)
         } else {
             showingBuildConfirm = true
         }
@@ -322,14 +320,14 @@ struct BibleSearchView: View {
                     buildProgress = progress
                 }
             building = false
-            if let built {
-                entries = built
-                performSearch(entries: built, restore: false)
+            if built {
+                indexReady = true
+                performSearch(restore: false)
             }
         }
     }
 
-    private func performSearch(entries: [BibleSearch.Entry], restore: Bool) {
+    private func performSearch(restore: Bool) {
         let testament: Int?
         let book: Int?
         switch session.scope {
@@ -344,9 +342,14 @@ struct BibleSearchView: View {
             book = restore ? (session.resultBookOverall ?? currentOverall)
                 : currentOverall
         }
-        session.hits = BibleSearch.search(
-            entries: entries, query: session.query,
+        guard let hits = SearchIndexService.shared.search(
+            for: version, query: session.query,
             testament: testament, book: book)
+        else {
+            needsResearch = true
+            return
+        }
+        session.hits = hits
         if !restore {
             session.shownCount = Self.pageSize
             session.resultVersionID = version.id
