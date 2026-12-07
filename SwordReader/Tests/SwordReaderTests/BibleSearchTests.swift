@@ -22,7 +22,7 @@ final class BibleSearchTests: XCTestCase {
             entry(42, 3, 17, "For God sent not his Son into the world to condemn the world."),
             entry(42, 5, 24, "He that heareth my word, and believeth on him that sent me, hath everlasting life."),
             entry(45, 6, 23, "For the wages of sin is death; but the gift of God is eternal life."),
-            entry(42, 3, 18, "神 爱 世 人 ， 甚 至 将 他 的 独 生 子 赐 给 他 们 。"),
+            entry(42, 3, 18, "神爱世人，甚至将他的独生子赐给他们，叫一切信他的，不至灭亡，反得永生。"),
         ]
     }
 
