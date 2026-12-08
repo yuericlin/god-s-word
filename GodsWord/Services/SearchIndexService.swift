@@ -248,41 +248,61 @@ final class SearchIndexService {
     }
 
     /// The fuzzy tier (REQ-SE-3): verses where every query
-    /// word appears somewhere as a partial (substring)
-    /// match, scored by `FuzzyMatch`. Candidate generation
-    /// is one FTS query ANDing the query's words of three
-    /// or more characters as quoted (substring) phrases —
-    /// index-only, never a corpus scan — and scoring runs
-    /// over at most `candidateLimit` fetched verses. A
-    /// driving word the version does not contain at all is
-    /// corrected against the spellfix vocabulary first; a
-    /// word with no correction at likeness 0.75 or better
-    /// ends the tier (the word genuinely is not in this
-    /// version). Verses already in the exact results are
-    /// not repeated, and only scores at or above
-    /// `FuzzyMatch.floor` are kept.
+    /// element matches somewhere in the verse — a word as
+    /// a partial (substring) match, a character run by
+    /// Gestalt likeness — scored by `FuzzyMatch`. Candidate
+    /// generation is one FTS query, index-only, never a
+    /// corpus scan: the query's words of three or more
+    /// characters as quoted (substring) phrases, ANDed,
+    /// and each character run of three or more characters
+    /// as an OR of its three-character windows (a verse
+    /// sharing no window with a run is not fetched, even
+    /// if the run's characters all appear scattered).
+    /// Scoring runs over at most `candidateLimit` fetched
+    /// verses. A driving word the version does not contain
+    /// at all is corrected against the spellfix vocabulary
+    /// first; a word with no correction at likeness 0.75
+    /// or better ends the tier (the word genuinely is not
+    /// in this version). Verses already in the exact
+    /// results are not repeated, and only scores at or
+    /// above `FuzzyMatch.floor` are kept.
     private func fuzzyHits(
         _ db: SearchDatabase, phrase: String, testament: Int?,
         book: Int?, exact: [BibleSearch.Hit]
     ) -> (hits: [BibleSearch.ScoredHit], corrections: [String: String]) {
-        let queryWords = FuzzyMatch.words(in: phrase)
-        var driving: [String] = []
-        for word in queryWords where word.count >= 3 {
-            if !driving.contains(word) { driving.append(word) }
+        let elements = FuzzyMatch.elements(in: phrase)
+        var drivingWords: [String] = []
+        var drivingRuns: [String] = []
+        for element in elements {
+            switch element {
+            case .word(let word) where word.count >= 3:
+                if !drivingWords.contains(word) {
+                    drivingWords.append(word)
+                }
+            case .charRun(let run) where run.count >= 3:
+                if !drivingRuns.contains(run) {
+                    drivingRuns.append(run)
+                }
+            default: break
+            }
         }
-        guard !driving.isEmpty else { return ([], [:]) }
+        guard !drivingWords.isEmpty || !drivingRuns.isEmpty
+        else { return ([], [:]) }
 
         // Which driving words appear anywhere in the
         // version (as a substring)? The absent ones are
         // the correction candidates.
         var absent: [String] = []
-        for word in driving where !ftsContains(db, word: word) {
+        for word in drivingWords where !ftsContains(db, word: word) {
             absent.append(word)
         }
         // A lone present word is exactly what the exact
         // tier already found; the tier adds something only
-        // for several words, or for a corrected one.
-        guard driving.count >= 2 || !absent.isEmpty
+        // for several driving elements, for a character
+        // run (whose scattered matches the exact tier
+        // cannot see), or for a corrected word.
+        guard drivingWords.count + drivingRuns.count >= 2
+            || !absent.isEmpty || !drivingRuns.isEmpty
         else { return ([], [:]) }
         var corrections: [String: (word: String, likeness: Double)] = [:]
         for word in absent {
@@ -305,10 +325,19 @@ final class SearchIndexService {
             + " LIMIT \(Self.candidateLimit)"
         guard let stmt = db.prepare(sql) else { return ([], [:]) }
         defer { db.finalize(stmt) }
-        let match = driving
-            .map { quoted(corrections[$0]?.word ?? $0) }
-            .joined(separator: " AND ")
-        db.bindText(stmt, 1, match)
+        var terms = drivingWords.map {
+            quoted(corrections[$0]?.word ?? $0)
+        }
+        for run in drivingRuns {
+            let characters = Array(run)
+            var windows: [String] = []
+            for index in 0 ... characters.count - 3 {
+                windows.append(quoted(
+                    String(characters[index ... index + 2])))
+            }
+            terms.append("(" + windows.joined(separator: " OR ") + ")")
+        }
+        db.bindText(stmt, 1, terms.joined(separator: " AND "))
         let exactKeys = Set(exact.map {
             "\($0.overall):\($0.chapter):\($0.verse)"
         })
@@ -322,7 +351,7 @@ final class SearchIndexService {
                 "\(hit.overall):\(hit.chapter):\(hit.verse)") { continue }
             guard let text = db.columnText(stmt, 3),
                   let score = FuzzyMatch.score(
-                    queryWords: queryWords, verseText: text,
+                    elements: elements, verseText: text,
                     corrections: corrections),
                   score >= FuzzyMatch.floor - 1e-9
             else { continue }
@@ -370,13 +399,22 @@ final class SearchIndexService {
     private func correction(
         _ db: SearchDatabase, for word: String
     ) -> (word: String, likeness: Double)? {
+        // spellfix's letter costs cover the Latin,
+        // Greek and Cyrillic scripts; for any other
+        // script it calls unrelated words identical, so
+        // only words built from those letters are
+        // corrected. The gate is on either side: an
+        // index built before this rule still holds such
+        // words in its vocabulary.
+        guard FuzzyMatch.correctionEligible(word) else { return nil }
         guard let stmt = db.prepare("""
             SELECT word, distance FROM vocab
             WHERE word MATCH ? LIMIT 1
             """) else { return nil }
         defer { db.finalize(stmt) }
         db.bindText(stmt, 1, word)
-        guard db.step(stmt), let candidate = db.columnText(stmt, 0)
+        guard db.step(stmt), let candidate = db.columnText(stmt, 0),
+              FuzzyMatch.correctionEligible(candidate)
         else { return nil }
         let distance = db.columnInt(stmt, 1)
         let likeness = 1.0 - Double(distance)
@@ -573,7 +611,8 @@ final class SearchIndexService {
             var counts: [String: Int] = [:]
             for entry in entries {
                 for word in FuzzyMatch.words(in: entry.text)
-                where word.count >= 3 && word.count <= 30 {
+                where word.count >= 3 && word.count <= 30
+                    && FuzzyMatch.correctionEligible(word) {
                     counts[word, default: 0] += 1
                 }
             }
