@@ -571,7 +571,13 @@ struct ReaderView: View {
             set: { if !$0 { strongsKey = nil } }
         )) {
             if let key = strongsKey {
-                StrongsDefinitionView(key: key)
+                StrongsDefinitionView(key: key,
+                                      version: history.version) { target in
+                    history.testament = target.testament
+                    history.book = target.book
+                    history.chapter = target.chapter
+                    history.pendingVerse = target.verses.first
+                }
             }
         }
         .sheet(isPresented: $showingAssignBookmark, onDismiss: {

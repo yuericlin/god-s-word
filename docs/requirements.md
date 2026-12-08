@@ -342,6 +342,26 @@ Multiple (KJV Gen 1:1-2):
   and forward — enabled only after going back — reopens the
   entry backed away from; tapping a new reference clears the
   forward side, like a browser.
+- **REQ-ST-9:** When the dictionary view is supplied a
+  version that supports Strong's, the entry ends with a
+  footnote: a horizontal rule, then "✽ Found in: N verses",
+  where N is the number of verses in that version whose
+  Strong's tokens carry the entry's number (a verse counts
+  once however often the word occurs in it), and the
+  number itself is a blue, underlined link. The counts
+  read from the version's search index (REQ-SE-6), whose
+  build also records every (Strong's key, verse) pair
+  from the version's word tokens; before the index is
+  built, the footnote offers the build in the count's
+  place (the search flow's confirmation and Cancel).
+  Tapping the number pushes a hits page listing those
+  verses grouped by book like the search results' exact
+  section (REQ-SE-3), 100 verses at a time with Load
+  More adding 100; a tapped reference opens the
+  reference chapter sheet (REQ-AP-20), whose Read
+  Chapter jumps as the view's other citations do.
+  Without a supplied Strong's version, no footnote
+  shows.
 
 ---
 
@@ -1708,7 +1728,12 @@ Multiple (KJV Gen 1:1-2):
   public-domain extension, vendored into the app and
   registered on each connection. An index written
   before the vocabulary table existed is treated as
-  not built. The
+  not built. The database also holds a strongs table
+  — every (Strong's key, verse) pair from the
+  version's word tokens — which the dictionary view's
+  verse counts read (REQ-ST-9); an index written
+  before it existed is treated as not built the same
+  way. The
   first search in a version asks the user to confirm
   building its index (a progress display with Cancel;
   a cancelled build stores nothing). An index stays valid
