@@ -625,9 +625,10 @@ Multiple (KJV Gen 1:1-2):
   the reading font; their width is unchanged. (The
   bookmarks panel's labeled ribbons keep their fixed
   52pt height.)
-- **REQ-BM-17:** In the reader, a verse shows one red
-  heart (♥, U+2665) per bookmark pointing at it,
-  immediately after the verse number and before any note
+- **REQ-BM-17:** In the reader, a verse shows one
+  heart (♥, U+2665) per bookmark pointing at it, each in
+  its bookmark's color, immediately after the verse
+  number and before any note
   flags (REQ-NT-5): a verse-level bookmark's heart sits
   at its verse, and a chapter-level bookmark's heart
   sits at verse 1, mirroring how chapter notes place

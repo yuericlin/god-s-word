@@ -1047,16 +1047,16 @@ struct ReaderView: View {
     }
 
     /// The bookmark hearts after a verse number (REQ-BM-17):
-    /// one red ♥ per bookmark pointing at the verse — a
-    /// chapter-level bookmark's heart sits at verse 1 — drawn
-    /// at the reading size, on the text's baseline, before
-    /// the note flags (REQ-NT-5).
+    /// one ♥ per bookmark pointing at the verse, each in its
+    /// bookmark's color — a chapter-level bookmark's heart
+    /// sits at verse 1 — drawn at the reading size, on the
+    /// text's baseline, before the note flags (REQ-NT-5).
     private func attributedBookmarkHearts(for verse: Int) -> AttributedString {
         var out = AttributedString("")
-        for _ in bookmarkHearts(for: verse) {
+        for mark in bookmarkHearts(for: verse) {
             var run = AttributedString("♥")
             run.font = .system(size: personalData.fontSize, design: .serif)
-            run.foregroundColor = .red
+            run.foregroundColor = mark.color
             run.underlineStyle = []
             out += run
         }
