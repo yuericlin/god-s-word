@@ -463,8 +463,14 @@ Multiple (KJV Gen 1:1-2):
   timer fires. Turning chapters restarts the timer, so chapters
   flipped through quickly are never recorded.
 - **REQ-HI-2:** The log is capped at 100 entries; oldest entries are dropped.
-- **REQ-HI-3:** Revisiting a chapter moves its entry to the front (no
-  duplicates within the combine window, REQ-HI-7).
+- **REQ-HI-3:** The log is ordered by each entry's earliest
+  visit — its first read time, the time its row shows
+  (REQ-HI-8) — most recent first. Revisiting a chapter
+  combines into its entry (REQ-HI-7) without moving it, and
+  a new entry takes its place by its own first read time.
+  (Before Dec 8, 2026 a revisit moved the entry to the
+  front, so the list's order disagreed with the times its
+  rows showed.)
 - **REQ-HI-4:** The app restores the last reading position on launch.
 - **REQ-HI-5:** The Settings screen has a History section with jump-to-entry.
 - **REQ-HI-6:** Bookmark jumps follow the same rule as every

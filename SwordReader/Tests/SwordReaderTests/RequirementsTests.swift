@@ -353,6 +353,53 @@ final class HistoryRequirementsTests: XCTestCase {
         XCTAssertEqual(all.entries.count, 45)
         XCTAssertFalse(all.hasMore)
     }
+
+    // REQ-HI-3: the log is ordered by each entry's first read
+    // time (its earliest visit), most recent first — the time
+    // its row shows (REQ-HI-8). Revisiting a chapter combines
+    // into its entry without moving it.
+    func testRecordingKeepsFirstReadOrder() {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        var log: [ReadingHistoryEntry] = []
+        log = ReadingHistoryLog.recording(
+            moduleID: "ChiUns", bookName: "Luke", testament: 2,
+            book: 3, chapter: 13, at: t0, into: log)
+        log = ReadingHistoryLog.recording(
+            moduleID: "ChiUns", bookName: "Acts", testament: 2,
+            book: 5, chapter: 21, at: t0.addingTimeInterval(600),
+            into: log)
+        log = ReadingHistoryLog.recording(
+            moduleID: "ChiUns", bookName: "Matthew", testament: 2,
+            book: 1, chapter: 7, at: t0.addingTimeInterval(3600),
+            into: log)
+        XCTAssertEqual(log.map(\.chapter), [7, 21, 13])
+        // Re-reading Luke 13 two hours later joins its entry
+        // (within the merge window) but does not move it.
+        log = ReadingHistoryLog.recording(
+            moduleID: "ChiUns", bookName: "Luke", testament: 2,
+            book: 3, chapter: 13, at: t0.addingTimeInterval(7200),
+            into: log)
+        XCTAssertEqual(log.map(\.chapter), [7, 21, 13])
+        XCTAssertEqual(log.last?.timestamps.count, 2)
+        XCTAssertEqual(log.last?.earliest, t0)
+    }
+
+    // REQ-HI-3: combined() orders by first read time too, not
+    // by last visit: an entry re-read long after a newer entry
+    // started still sorts behind it.
+    func testCombinedOrdersByFirstRead() {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let older = ReadingHistoryEntry(
+            bookName: "Luke", testament: 2, book: 3, chapter: 13,
+            moduleIDs: ["ChiUns"],
+            timestamps: [t0, t0.addingTimeInterval(26 * 3600)])
+        let newer = ReadingHistoryEntry(
+            bookName: "Matthew", testament: 2, book: 1, chapter: 7,
+            moduleIDs: ["ChiUns"],
+            timestamps: [t0.addingTimeInterval(3600)])
+        let out = ReadingHistoryLog.combined([older, newer])
+        XCTAssertEqual(out.map(\.chapter), [7, 13])
+    }
 }
 
 
