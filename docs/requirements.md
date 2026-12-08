@@ -1642,16 +1642,43 @@ Multiple (KJV Gen 1:1-2):
   scope whose book moves as reading moves on.) The
   version and book picks are remembered with the search
   (REQ-SE-5), as a version id and an overall book index.
-- **REQ-SE-3:** A verse matches when its text contains the
-  query as a phrase, case-insensitively. Queries of three
-  or more characters run on the index's FTS5 trigram table
-  (REQ-SE-6); shorter queries fall back to the `BibleSearch`
-  scan in SwordReader (unit-tested), which the trigram
-  table cannot answer. Results show 100 verses at a
-  time in Bible order with a Load More button for the next
-  100, and a count line ("Showing X of Y verses in Z
-  books · {version}").
-- **REQ-SE-4:** Results are grouped by book in Bible order,
+- **REQ-SE-3:** A verse matches exactly when its text
+  contains the query as a phrase, case-insensitively.
+  Queries of three or more characters run on the index's
+  FTS5 trigram table (REQ-SE-6); shorter queries fall
+  back to the `BibleSearch` scan in SwordReader
+  (unit-tested), which the trigram table cannot answer.
+  A search also returns fuzzy matches, computed by
+  `FuzzyMatch` in SwordReader (unit-tested): a verse
+  matches fuzzily when every query word appears
+  somewhere in it as a whole or partial (substring) word
+  match, in any position — the words need not be
+  adjacent or in order. (Fuzzy matching is word-based,
+  so scripts without word boundaries keep the phrase
+  matching above.) A query word that appears nowhere in
+  the version is replaced by the closest word in the
+  index's spellfix vocabulary when that word's likeness
+  is at least 75%, and the replacement is shown with
+  the results. Each fuzzy verse carries a likeness
+  score: a whole-word match scores 100%, a partial
+  match 75% plus 25% of the matched fraction, averaged
+  over the query's words, with a corrected word's
+  likeness multiplied in. Results present in two
+  sections: exact matches first, grouped by book in
+  Bible order (REQ-SE-4); then fuzzy matches in their
+  own section, in score order, each row showing its
+  score as a percent; a verse in the exact section is
+  not repeated. The sections share one paging budget —
+  100 verses at a time with a Load More button for the
+  next 100 and a count line (\"Showing X of Y verses in
+  Z books · {version}\", naming the exact and fuzzy
+  counts when there are fuzzy matches). Load More
+  first pages through the fuzzy verses scoring at
+  least 75%; once those are all shown, each further
+  Load More lowers the fuzzy floor by 10 points (65%,
+  then 55%) down to a hard floor of 50%, below which
+  no fuzzy verse is kept at all.
+- **REQ-SE-4:** Exact results are grouped by book in Bible order,
   each group a line of clickable references
   ("John 3:16, 5:7; Acts 20:11"). Tapping one opens the
   reference chapter sheet (REQ-AP-20) with that verse
@@ -1673,7 +1700,15 @@ Multiple (KJV Gen 1:1-2):
   of the version's full verse text, stored on device: a
   SQLite database with a verses table and an FTS5 trigram
   full-text table over it, so phrase search works in
-  scripts without word boundaries. The
+  scripts without word boundaries. The database also
+  holds a spellfix1 vocabulary table — the version's
+  distinct words of 3-30 characters with their
+  frequencies — which the fuzzy matching's spelling
+  correction reads (REQ-SE-3); spellfix1 is SQLite's
+  public-domain extension, vendored into the app and
+  registered on each connection. An index written
+  before the vocabulary table existed is treated as
+  not built. The
   first search in a version asks the user to confirm
   building its index (a progress display with Cancel;
   a cancelled build stores nothing). An index stays valid

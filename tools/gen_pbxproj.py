@@ -32,6 +32,7 @@ sources = [
     "GodsWord/Services/CommentaryService.swift",
     "GodsWord/Services/SpeechService.swift",
     "GodsWord/Services/SearchIndexService.swift",
+    "GodsWord/Vendor/spellfix.c",
     "GodsWord/Views/LibraryView.swift",
     "GodsWord/Views/BooksView.swift",
     "GodsWord/Views/ChaptersView.swift",
@@ -58,12 +59,14 @@ resources = [
 other_files = [
     "GodsWord/Info.plist",
     "GodsWord/GoogleOAuth.plist.template",
+    "GodsWord/Vendor/sqlite3ext.h",
+    "GodsWord/GodsWord-Bridging-Header.h",
 ]
 
 for f in sources + resources + other_files:
     I("fileref:" + f)
 # groups
-for g in ["main", "GodsWord", "Services", "Views", "Products"]:
+for g in ["main", "GodsWord", "Services", "Views", "Vendor", "Products"]:
     I("group:" + g)
 # build phases & target & project
 for n in ["buildfile:" + s for s in sources] + ["buildfile:" + r for r in resources]:
@@ -94,7 +97,9 @@ A('\tobjects = {')
 A('')
 A('/* Begin PBXBuildFile section */')
 for s in sources:
-    A(f'\t\t{I("buildfile:" + s)} /* {os.path.basename(s)} in Sources */ = {{isa = PBXBuildFile; fileRef = {I("fileref:" + s)} /* {os.path.basename(s)} */; }};')
+    extra = ' settings = {COMPILER_FLAGS = "-DSQLITE_CORE"; };' \
+        if s.endswith("spellfix.c") else ''
+    A(f'\t\t{I("buildfile:" + s)} /* {os.path.basename(s)} in Sources */ = {{isa = PBXBuildFile; fileRef = {I("fileref:" + s)} /* {os.path.basename(s)} */;{extra} }};')
 for r in resources:
     A(f'\t\t{I("buildfile:" + r)} /* {os.path.basename(r)} in Resources */ = {{isa = PBXBuildFile; fileRef = {I("fileref:" + r)} /* {os.path.basename(r)} */; }};')
 A(f'\t\t{I("SwiftPackageBuildFile")} /* SwordReader in Frameworks */ = {{isa = PBXBuildFile; productRef = {I("SwiftPackageDep")} /* SwordReader */; }};')
@@ -110,10 +115,13 @@ A('/* End XCSwiftPackageProductDependency section */')
 A('')
 A('/* Begin PBXFileReference section */')
 for s in sources:
-    A(fileref(s, "sourcecode.swift"))
+    A(fileref(s, "sourcecode.c.c" if s.endswith(".c")
+              else "sourcecode.swift"))
 A(fileref("GodsWord/Assets.xcassets", "folder.assetcatalog", "Assets.xcassets"))
 A(fileref("GodsWord/Info.plist", "text.plist.xml", "Info.plist"))
 A(fileref("GodsWord/GoogleOAuth.plist.template", "text.plist.xml", "GoogleOAuth.plist.template"))
+A(fileref("GodsWord/Vendor/sqlite3ext.h", "sourcecode.c.h", "sqlite3ext.h"))
+A(fileref("GodsWord/GodsWord-Bridging-Header.h", "sourcecode.c.h", "GodsWord-Bridging-Header.h"))
 A(f'\t\t{I("fileref:app")} /* God\'s Word.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "God\'s Word.app"; sourceTree = BUILT_PRODUCTS_DIR; }};')
 A('/* End PBXFileReference section */')
 
@@ -147,9 +155,11 @@ A('\t\t\tchildren = (')
 A(f'\t\t\t\t{I("fileref:GodsWord/GodsWordApp.swift")} /* GodsWordApp.swift */,')
 A(f'\t\t\t\t{I("group:Services")} /* Services */,')
 A(f'\t\t\t\t{I("group:Views")} /* Views */,')
+A(f'\t\t\t\t{I("group:Vendor")} /* Vendor */,')
 A(f'\t\t\t\t{I("fileref:GodsWord/Assets.xcassets")} /* Assets.xcassets */,')
 A(f'\t\t\t\t{I("fileref:GodsWord/Info.plist")} /* Info.plist */,')
 A(f'\t\t\t\t{I("fileref:GodsWord/GoogleOAuth.plist.template")} /* GoogleOAuth.plist.template */,')
+A(f'\t\t\t\t{I("fileref:GodsWord/GodsWord-Bridging-Header.h")} /* GodsWord-Bridging-Header.h */,')
 A('\t\t\t);')
 A('\t\t\tpath = GodsWord;')
 A('\t\t\tsourceTree = "<group>";')
@@ -172,6 +182,16 @@ for s in sources:
         A(f'\t\t\t\t{I("fileref:" + s)} /* {os.path.basename(s)} */,')
 A('\t\t\t);')
 A('\t\t\tpath = Views;')
+A('\t\t\tsourceTree = "<group>";')
+A('\t\t};')
+A(f'\t\t{I("group:Vendor")} /* Vendor */ = {{')
+A('\t\t\tisa = PBXGroup;')
+A('\t\t\tchildren = (')
+for s in sources + other_files:
+    if "/Vendor/" in s:
+        A(f'\t\t\t\t{I("fileref:" + s)} /* {os.path.basename(s)} */,')
+A('\t\t\t);')
+A('\t\t\tpath = Vendor;')
 A('\t\t\tsourceTree = "<group>";')
 A('\t\t};')
 A(f'\t\t{I("group:Products")} /* Products */ = {{')
@@ -283,8 +303,9 @@ common_target = {
     "DEVELOPMENT_TEAM": '""',
     "INFOPLIST_FILE": "GodsWord/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "1.2.35",
-    "CURRENT_PROJECT_VERSION": "41",
+    "MARKETING_VERSION": "1.2.36",
+    "CURRENT_PROJECT_VERSION": "42",
+    "SWIFT_OBJC_BRIDGING_HEADER": "GodsWord/GodsWord-Bridging-Header.h",
     "PRODUCT_BUNDLE_IDENTIFIER": "com.lys.godsword",
     "PRODUCT_NAME": '"$(TARGET_NAME)"',
     "SWIFT_EMIT_LOC_STRINGS": "YES",

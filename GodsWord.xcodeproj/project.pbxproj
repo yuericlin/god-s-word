@@ -21,6 +21,7 @@
 		356A1C366C6D572A87228DA5 /* CommentaryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 262C13665D81571B85532342 /* CommentaryService.swift */; };
 		E3D05EA062985F63A7ED1E86 /* SpeechService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72FDEBCCA81D533C81E7B330 /* SpeechService.swift */; };
 		CD01E3A9A6A2507480CA9062 /* SearchIndexService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C061597B56AB5A47832B7CC4 /* SearchIndexService.swift */; };
+		31C3267621E9507D948DCECA /* spellfix.c in Sources */ = {isa = PBXBuildFile; fileRef = 053059DCB3025AAB836F0AAC /* spellfix.c */; settings = {COMPILER_FLAGS = "-DSQLITE_CORE"; }; };
 		F0541EB7FDB45E1CA4B57ECC /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1265A3BEC5EE5E008AA46C2D /* LibraryView.swift */; };
 		4480D067D1C55ECE90727D77 /* BooksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4640D866555568EA55879C4 /* BooksView.swift */; };
 		05873CC235225784B7C0F264 /* ChaptersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BBA36552A5953DFB2A60413 /* ChaptersView.swift */; };
@@ -63,6 +64,7 @@
 		262C13665D81571B85532342 /* CommentaryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommentaryService.swift"; sourceTree = "<group>"; };
 		72FDEBCCA81D533C81E7B330 /* SpeechService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpeechService.swift"; sourceTree = "<group>"; };
 		C061597B56AB5A47832B7CC4 /* SearchIndexService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SearchIndexService.swift"; sourceTree = "<group>"; };
+		053059DCB3025AAB836F0AAC /* spellfix.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "spellfix.c"; sourceTree = "<group>"; };
 		1265A3BEC5EE5E008AA46C2D /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryView.swift"; sourceTree = "<group>"; };
 		E4640D866555568EA55879C4 /* BooksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BooksView.swift"; sourceTree = "<group>"; };
 		3BBA36552A5953DFB2A60413 /* ChaptersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChaptersView.swift"; sourceTree = "<group>"; };
@@ -85,6 +87,8 @@
 		7F476AB55FEF5384B2579B4E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 		E6377AC33558587A9F8AAC89 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
 		93F598839F2B52DB9174BE90 /* GoogleOAuth.plist.template */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleOAuth.plist.template"; sourceTree = "<group>"; };
+		FAC2E0D2B0545D8ABD6D0E10 /* sqlite3ext.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "sqlite3ext.h"; sourceTree = "<group>"; };
+		55E36E1502225E829902C794 /* GodsWord-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "GodsWord-Bridging-Header.h"; sourceTree = "<group>"; };
 		D459AD853FCB5CCCBC8A6FDA /* God's Word.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "God's Word.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -114,9 +118,11 @@
 				4ACC1F3F9534563EB982A479 /* GodsWordApp.swift */,
 				B36CF42DEBAB53FF83D70320 /* Services */,
 				75891A41F0B4589080E578EF /* Views */,
+				38FDE18F98FA5C52BF435EEE /* Vendor */,
 				7F476AB55FEF5384B2579B4E /* Assets.xcassets */,
 				E6377AC33558587A9F8AAC89 /* Info.plist */,
 				93F598839F2B52DB9174BE90 /* GoogleOAuth.plist.template */,
+				55E36E1502225E829902C794 /* GodsWord-Bridging-Header.h */,
 			);
 			path = GodsWord;
 			sourceTree = "<group>";
@@ -165,6 +171,15 @@
 				1441CF11CF38547A96EF4F67 /* BibleSearchView.swift */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		38FDE18F98FA5C52BF435EEE /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				053059DCB3025AAB836F0AAC /* spellfix.c */,
+				FAC2E0D2B0545D8ABD6D0E10 /* sqlite3ext.h */,
+			);
+			path = Vendor;
 			sourceTree = "<group>";
 		};
 		14F6440FB6A45651ADFFF854 /* Products */ = {
@@ -257,6 +272,7 @@
 				356A1C366C6D572A87228DA5 /* CommentaryService.swift in Sources */,
 				E3D05EA062985F63A7ED1E86 /* SpeechService.swift in Sources */,
 				CD01E3A9A6A2507480CA9062 /* SearchIndexService.swift in Sources */,
+				31C3267621E9507D948DCECA /* spellfix.c in Sources */,
 				F0541EB7FDB45E1CA4B57ECC /* LibraryView.swift in Sources */,
 				4480D067D1C55ECE90727D77 /* BooksView.swift in Sources */,
 				05873CC235225784B7C0F264 /* ChaptersView.swift in Sources */,
@@ -290,8 +306,9 @@
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = GodsWord/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.35;
-				CURRENT_PROJECT_VERSION = 41;
+				MARKETING_VERSION = 1.2.36;
+				CURRENT_PROJECT_VERSION = 42;
+				SWIFT_OBJC_BRIDGING_HEADER = GodsWord/GodsWord-Bridging-Header.h;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lys.godsword;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -308,8 +325,9 @@
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = GodsWord/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.35;
-				CURRENT_PROJECT_VERSION = 41;
+				MARKETING_VERSION = 1.2.36;
+				CURRENT_PROJECT_VERSION = 42;
+				SWIFT_OBJC_BRIDGING_HEADER = GodsWord/GodsWord-Bridging-Header.h;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lys.godsword;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
