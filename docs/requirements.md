@@ -1335,10 +1335,12 @@ Multiple (KJV Gen 1:1-2):
   (`HighlightsTabLogic`, unit-tested); with no highlights at
   all the tab shows its empty state. Every row shows the
   reference, the version the highlight was made in, and its
-  date (the note-row format), on one line: blue text with the
-  yellow bar on the panel's background — the same background
-  as every other mode, and the same rendering as a Recents
-  history entry (REQ-AP-11). Tapping a row views the passage
+  date (the note-row format), on one line: blue text with a
+  yellow `highlighter` icon at its leading edge — the
+  selection bar's Marker glyph in its active color, which
+  replaced the yellow bar on Dec 8, 2026 — on the panel's
+  background, the same background as every other mode, and
+  the same rendering as a Recents history entry (REQ-AP-11). Tapping a row views the passage
   in the reference chapter sheet (REQ-AP-20) in the version
   being read — never switching version — with the highlight's
   verses selected; the sheet's Read More moves the reader to

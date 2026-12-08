@@ -1624,8 +1624,8 @@ struct AuxiliaryPanelView: View {
             : "\(book) \(h.chapter):\(h.startVerse)-\(h.endVerse)"
     }
 
-    /// One highlight row in any sub-tab: a yellow swatch and the
-    /// reference with the version it was made in and its date
+    /// One highlight row in any sub-tab: a yellow highlighter
+    /// icon and the reference with the version it was made in and its date
     /// (the note-row format), blue on the panel's background —
     /// the same rendering as the Recents tab's history entries
     /// (REQ-AP-11). Tap views the passage in the
@@ -1644,7 +1644,7 @@ struct AuxiliaryPanelView: View {
             // two segments at slightly different heights — a kink
             // where the text begins — both when the row led with
             // the swatch shape and as a single padded text. One
-            // rectangle cannot kink. The swatch is overlaid in the
+            // rectangle cannot kink. The icon is overlaid in the
             // text's leading padding.
             VStack(alignment: .leading, spacing: 0) {
                 Text(highlightReference(h)
@@ -1654,12 +1654,16 @@ struct AuxiliaryPanelView: View {
                     .foregroundStyle(.blue)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 14)
+                    .padding(.leading, 27)
                     .overlay(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(Color(red: 1.0, green: 0.9, blue: 0.0)
-                                .opacity(0.65))
-                            .frame(width: 4, height: 22)
+                        // The selection bar's Marker glyph in
+                        // its active yellow, replacing the
+                        // yellow bar (Dec 8, 2026) — the same
+                        // leading-icon rendering as a Recents
+                        // row's book icon.
+                        Image(systemName: "highlighter")
+                            .font(.subheadline)
+                            .foregroundStyle(.yellow)
                     }
                     .padding(.bottom, 11)
                 Rectangle()
