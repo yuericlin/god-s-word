@@ -23,6 +23,13 @@
 // under GodsWord/Vendor and registered on every
 // connection below). Indexes written before the
 // vocabulary table existed are treated as not built.
+//
+// For a version that supports Strong's, the index also
+// carries a strongs table — every (Strong's key, verse)
+// pair from the version's word tokens — which the
+// dictionary view's verse count reads (REQ-ST-9).
+// Indexes written before it existed are likewise
+// treated as not built.
 
 import Foundation
 import SQLite3
@@ -192,7 +199,43 @@ final class SearchIndexService {
                 "SELECT name FROM sqlite_master WHERE name = 'vocab'")
         else { return false }
         defer { db.finalize(vocab) }
-        return db.step(vocab)
+        guard db.step(vocab),
+              let strongs = db.prepare(
+                "SELECT name FROM sqlite_master WHERE name = 'strongs'")
+        else { return false }
+        defer { db.finalize(strongs) }
+        return db.step(strongs)
+    }
+
+    /// The verses of the version whose Strong's tokens
+    /// carry `key`, in Bible order (REQ-ST-9) — the
+    /// dictionary view's footnote count is the array's
+    /// count, and its hits page lists the array. Nil
+    /// when the version has no valid index. Keys are the
+    /// tokens' normalized form ("H7225", "G26"); the
+    /// lookup uppercases, as the dictionary view's keys
+    /// arrive in that form already.
+    func strongsVerses(for version: BibleVersion, key: String)
+        -> [BibleSearch.Hit]?
+    {
+        guard hasIndex(for: version),
+              let db = SearchDatabase(
+                path: indexURL(for: version).path, readOnly: true),
+              let stmt = db.prepare("""
+                SELECT overall, chapter, verse FROM strongs
+                WHERE key = ? ORDER BY overall, chapter, verse
+                """)
+        else { return nil }
+        defer { db.finalize(stmt) }
+        db.bindText(stmt, 1, key.uppercased())
+        var hits: [BibleSearch.Hit] = []
+        while db.step(stmt) {
+            hits.append(BibleSearch.Hit(
+                overall: db.columnInt(stmt, 0),
+                chapter: db.columnInt(stmt, 1),
+                verse: db.columnInt(stmt, 2)))
+        }
+        return hits
     }
 
     /// The outcome of one search (REQ-SE-3): the exact
@@ -500,6 +543,10 @@ final class SearchIndexService {
         }
         guard totalChapters > 0 else { return false }
         var entries: [BibleSearch.Entry] = []
+        var strongs: [(key: String, overall: Int, chapter: Int,
+                        verse: Int)] = []
+        var strongsSeen: Set<String> = []
+        let wantsStrongs = version.supportsStrongs
         var done = 0
         for item in plan {
             for chapter in 1 ... item.chapters {
@@ -512,6 +559,26 @@ final class SearchIndexService {
                         overall: item.overall, chapter: chapter,
                         verse: verse.verse, text: verse.text))
                 }
+                if wantsStrongs {
+                    // One row per (key, verse): a verse
+                    // counts once however often the word
+                    // occurs in it (REQ-ST-9).
+                    let tokenChapter = await version.loadTokens(
+                        testament: item.testament, book: item.book,
+                        chapter: chapter)
+                    for entry in tokenChapter {
+                        for token in entry.tokens {
+                            for key in token.strongs {
+                                let id = "\(key)|\(item.overall)"
+                                    + "|\(chapter)|\(entry.verse)"
+                                if strongsSeen.insert(id).inserted {
+                                    strongs.append((key, item.overall,
+                                                    chapter, entry.verse))
+                                }
+                            }
+                        }
+                    }
+                }
                 done += 1
                 progress(Double(done) / Double(totalChapters))
             }
@@ -520,8 +587,8 @@ final class SearchIndexService {
         let print = fingerprint(for: version)
         let target = indexURL(for: version)
         let written = await Task.detached(priority: .userInitiated) {
-            Self.writeDatabase(entries: entries, fingerprint: print,
-                               to: target)
+            Self.writeDatabase(entries: entries, strongs: strongs,
+                               fingerprint: print, to: target)
         }.value
         if written {
             try? FileManager.default.removeItem(
@@ -534,12 +601,14 @@ final class SearchIndexService {
     /// it into place, so a failed or interrupted write never
     /// leaves a half-built index behind.
     private nonisolated static func writeDatabase(
-        entries: [BibleSearch.Entry], fingerprint: String, to target: URL
+        entries: [BibleSearch.Entry],
+        strongs: [(key: String, overall: Int, chapter: Int, verse: Int)],
+        fingerprint: String, to target: URL
     ) -> Bool {
         let temp = target.appendingPathExtension("tmp")
         try? FileManager.default.removeItem(at: temp)
-        guard writeRows(entries: entries, fingerprint: fingerprint,
-                        path: temp.path)
+        guard writeRows(entries: entries, strongs: strongs,
+                        fingerprint: fingerprint, path: temp.path)
         else {
             try? FileManager.default.removeItem(at: temp)
             return false
@@ -561,7 +630,9 @@ final class SearchIndexService {
     /// from the verses table. The connection closes when this
     /// returns, before the caller moves the file.
     private nonisolated static func writeRows(
-        entries: [BibleSearch.Entry], fingerprint: String, path: String
+        entries: [BibleSearch.Entry],
+        strongs: [(key: String, overall: Int, chapter: Int, verse: Int)],
+        fingerprint: String, path: String
     ) -> Bool {
         guard let db = SearchDatabase(path: path, readOnly: false)
         else { return false }
@@ -601,6 +672,27 @@ final class SearchIndexService {
         } else { ok = false }
         ok = ok && db.exec(
             "INSERT INTO verses_fts(verses_fts) VALUES('rebuild')")
+        ok = ok && db.exec("""
+            CREATE TABLE strongs (key TEXT, overall INTEGER,
+                                  chapter INTEGER, verse INTEGER)
+            """)
+        ok = ok && db.exec(
+            "CREATE INDEX strongs_key ON strongs (key)")
+        if ok, let stmt = db.prepare("""
+            INSERT INTO strongs (key, overall, chapter, verse)
+            VALUES (?, ?, ?, ?)
+            """)
+        {
+            for row in strongs {
+                db.reset(stmt)
+                db.bindText(stmt, 1, row.key)
+                db.bindInt(stmt, 2, row.overall)
+                db.bindInt(stmt, 3, row.chapter)
+                db.bindInt(stmt, 4, row.verse)
+                if !db.run(stmt) { ok = false; break }
+            }
+            db.finalize(stmt)
+        } else { ok = false }
         ok = ok && db.exec(
             "CREATE VIRTUAL TABLE vocab USING spellfix1")
         if ok {
