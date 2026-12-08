@@ -87,7 +87,6 @@
 		7F476AB55FEF5384B2579B4E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 		E6377AC33558587A9F8AAC89 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
 		93F598839F2B52DB9174BE90 /* GoogleOAuth.plist.template */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleOAuth.plist.template"; sourceTree = "<group>"; };
-		FAC2E0D2B0545D8ABD6D0E10 /* sqlite3ext.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "sqlite3ext.h"; sourceTree = "<group>"; };
 		55E36E1502225E829902C794 /* GodsWord-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "GodsWord-Bridging-Header.h"; sourceTree = "<group>"; };
 		D459AD853FCB5CCCBC8A6FDA /* God's Word.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "God's Word.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -177,7 +176,6 @@
 			isa = PBXGroup;
 			children = (
 				053059DCB3025AAB836F0AAC /* spellfix.c */,
-				FAC2E0D2B0545D8ABD6D0E10 /* sqlite3ext.h */,
 			);
 			path = Vendor;
 			sourceTree = "<group>";

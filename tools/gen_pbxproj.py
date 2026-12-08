@@ -59,7 +59,6 @@ resources = [
 other_files = [
     "GodsWord/Info.plist",
     "GodsWord/GoogleOAuth.plist.template",
-    "GodsWord/Vendor/sqlite3ext.h",
     "GodsWord/GodsWord-Bridging-Header.h",
 ]
 
@@ -120,7 +119,6 @@ for s in sources:
 A(fileref("GodsWord/Assets.xcassets", "folder.assetcatalog", "Assets.xcassets"))
 A(fileref("GodsWord/Info.plist", "text.plist.xml", "Info.plist"))
 A(fileref("GodsWord/GoogleOAuth.plist.template", "text.plist.xml", "GoogleOAuth.plist.template"))
-A(fileref("GodsWord/Vendor/sqlite3ext.h", "sourcecode.c.h", "sqlite3ext.h"))
 A(fileref("GodsWord/GodsWord-Bridging-Header.h", "sourcecode.c.h", "GodsWord-Bridging-Header.h"))
 A(f'\t\t{I("fileref:app")} /* God\'s Word.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "God\'s Word.app"; sourceTree = BUILT_PRODUCTS_DIR; }};')
 A('/* End PBXFileReference section */')
