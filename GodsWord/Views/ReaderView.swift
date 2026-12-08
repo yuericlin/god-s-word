@@ -81,9 +81,13 @@ struct ReaderView: View {
     @State private var showingCompare = false
     @State private var showingAssignBookmark = false
     /// The verse the Assign sheet targets: nil for a chapter
-    /// target (the long-press menu), the single selected verse
-    /// for the selection bar's Bookmark action (REQ-BM-13).
+    /// target (the long-press menu), the selection's target
+    /// verse for the selection bar's Bookmark action
+    /// (REQ-BM-13).
     @State private var assignVerse: Int?
+    /// The selection bar's Bookmark removal awaits its
+    /// confirmation dialog (REQ-BM-13).
+    @State private var confirmingUnmark = false
     /// A new, unsaved bookmark started in the Assign sheet; its editor opens
     /// once that sheet has closed (presenting two sheets at once is unreliable).
     @State private var pendingNewBookmark: Bookmark?
@@ -1267,15 +1271,19 @@ struct ReaderView: View {
     }
 
     /// The target of the selection bar's Bookmark action
-    /// (REQ-BM-13): the single selected verse, or nil — the
-    /// chapter as a whole — for a multi-verse selection.
+    /// (REQ-BM-13): the selected verse — the first (anchor)
+    /// verse when several are selected, as notes anchor. A
+    /// selection never targets the chapter as a whole: a
+    /// chapter bookmark is a separate target, assigned from
+    /// the reading area's menu, so it neither lights this
+    /// button nor is removed by it.
     private var selectionTargetVerse: Int? {
-        selectedVerses.count == 1 ? selectedVerses.first : nil
+        selectedVerses.min()
     }
 
     /// Whether a bookmark already sits exactly at the selection's
-    /// target: tapping the bar's Bookmark then removes it (the
-    /// label stays "Bookmark" in both states).
+    /// target: tapping the bar's Bookmark then asks to remove
+    /// it (the label stays "Bookmark" in both states).
     private var selectionBookmarked: Bool {
         personalData.bookmarks.contains {
             $0.isAt(testament: history.testament, book: history.book,
@@ -1317,9 +1325,9 @@ struct ReaderView: View {
     }
 
     /// The selection bar's Bookmark action on an already
-    /// bookmarked target (REQ-BM-13): deletes the bookmark(s)
-    /// there, then clears the selection (mirrors Marker's
-    /// removal tap).
+    /// bookmarked target (REQ-BM-13), once its confirmation
+    /// is given: deletes the bookmark(s) there, then clears
+    /// the selection.
     private func unmarkSelection() {
         for mark in personalData.bookmarks where
             mark.isAt(testament: history.testament, book: history.book,
@@ -1533,11 +1541,26 @@ struct ReaderView: View {
         }
         .accessibilityLabel("Copy")
         if selectionBookmarked {
-            Button { unmarkSelection() } label: {
+            Button { confirmingUnmark = true } label: {
                 Image(systemName: "bookmark.fill")
                     .foregroundStyle(Color.yellow)
             }
             .accessibilityLabel("Bookmark")
+            .confirmationDialog(
+                "Remove this bookmark?",
+                isPresented: $confirmingUnmark,
+                titleVisibility: .visible)
+            {
+                Button("Delete", role: .destructive) {
+                    unmarkSelection()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if let verse = selectionTargetVerse {
+                    Text("The bookmark at \(history.bookTitle) "
+                        + "\(history.chapter):\(verse) will be removed.")
+                }
+            }
         } else {
             Button {
                 assignVerse = selectionTargetVerse

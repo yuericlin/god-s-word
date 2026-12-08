@@ -547,12 +547,16 @@ Multiple (KJV Gen 1:1-2):
   **Bookmark** action (order: Copy / Bookmark / Marker /
   Note / Compare). It opens the Assign sheet
   (REQ-BM-8) targeted at the selection: a single selected verse
-  targets that verse (the sheet's new-bookmark draft and any
-  chosen bookmark land at "Book chapter:verse"); a multi-verse
-  selection targets the chapter as a whole. When a bookmark
+  targets that verse, and a multi-verse selection targets
+  its first (anchor) verse (the sheet's new-bookmark draft
+  and any chosen bookmark land at "Book chapter:verse").
+  A selection never targets the chapter as a whole — a
+  chapter bookmark neither lights the button nor is
+  removed by it. When a bookmark
   already sits exactly at the selection's target, tapping
-  Bookmark again deletes the bookmark(s) at that target and
-  clears the selection (mirrors Marker, REQ-HL-1). The button
+  Bookmark again asks with a confirmation dialog;
+  confirming deletes the bookmark(s) at that target and
+  clears the selection. The button
   shows the bookmark glyph in both states (Nov 9, 2026: the
   row is icon-only, superseding the Nov 7, 2026 noun labels) —
   filled and tinted yellow — Marker's active tint
@@ -1649,20 +1653,35 @@ Multiple (KJV Gen 1:1-2):
   back to the `BibleSearch` scan in SwordReader
   (unit-tested), which the trigram table cannot answer.
   A search also returns fuzzy matches, computed by
-  `FuzzyMatch` in SwordReader (unit-tested): a verse
-  matches fuzzily when every query word appears
-  somewhere in it as a whole or partial (substring) word
-  match, in any position — the words need not be
-  adjacent or in order. (Fuzzy matching is word-based,
-  so scripts without word boundaries keep the phrase
-  matching above.) A query word that appears nowhere in
+  `FuzzyMatch` in SwordReader (unit-tested). The query
+  breaks into elements: words in letter-built scripts,
+  and, in scripts without word units (Chinese,
+  Japanese, Korean, Thai...), runs of single
+  characters — the naive segmentation for such
+  scripts. A verse matches fuzzily when every element
+  matches somewhere in it: a word as a whole or
+  partial (substring) word match, in any position —
+  the words need not be adjacent or in order — and a
+  character run by coverage, at least one of its
+  characters present. A query word that appears nowhere in
   the version is replaced by the closest word in the
   index's spellfix vocabulary when that word's likeness
   is at least 75%, and the replacement is shown with
-  the results. Each fuzzy verse carries a likeness
+  the results. Correction applies only to words
+  built from letters of the Latin, Greek or Cyrillic
+  scripts — the scripts spellfix's letter costs
+  cover; for any other script it judges unrelated
+  words identical, so those words are never
+  corrected.
+  Each fuzzy verse carries a likeness
   score: a whole-word match scores 100%, a partial
-  match 75% plus 25% of the matched fraction, averaged
-  over the query's words, with a corrected word's
+  match 75% plus 25% of the matched fraction, and a
+  character run scores its Gestalt
+  (Ratcliff-Obershelp) likeness to the verse's
+  best-matching window of the run's length — the
+  share of the run's characters matched as in-order
+  blocks — averaged over the query's elements, with a
+  corrected word's
   likeness multiplied in. Results present in two
   sections: exact matches first, grouped by book in
   Bible order (REQ-SE-4); then fuzzy matches in their
@@ -1702,7 +1721,8 @@ Multiple (KJV Gen 1:1-2):
   full-text table over it, so phrase search works in
   scripts without word boundaries. The database also
   holds a spellfix1 vocabulary table — the version's
-  distinct words of 3-30 characters with their
+  distinct correctable words (Latin, Greek or
+  Cyrillic letters, 3-30 characters) with their
   frequencies — which the fuzzy matching's spelling
   correction reads (REQ-SE-3); spellfix1 is SQLite's
   public-domain extension, vendored into the app and
