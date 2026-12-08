@@ -556,7 +556,8 @@ Multiple (KJV Gen 1:1-2):
   with the chapter's other bookmarks (REQ-BM-3), and jumping to
   it from the panel lands on its verse (REQ-BM-5). (Per-verse
   ribbons/icons next to the verse number were tried and
-  reverted on Nov 7, 2026.) The bookmark editor gains a Verse
+  reverted on Nov 7, 2026; the bookmark heart of REQ-BM-17
+  is the later, narrower form of the idea.) The bookmark editor gains a Verse
   picker ("Chapter only", or a verse of the chosen chapter) so
   a bookmark's level can be set or cleared by hand, and
   reference labels show "Book chapter:verse" for verse-level
@@ -624,6 +625,17 @@ Multiple (KJV Gen 1:1-2):
   the reading font; their width is unchanged. (The
   bookmarks panel's labeled ribbons keep their fixed
   52pt height.)
+- **REQ-BM-17:** In the reader, a verse shows one
+  heart (♥, U+2665) per bookmark pointing at it, each in
+  its bookmark's color, immediately after the verse
+  number and before any note
+  flags (REQ-NT-5): a verse-level bookmark's heart sits
+  at its verse, and a chapter-level bookmark's heart
+  sits at verse 1, mirroring how chapter notes place
+  their flag. Hearts are drawn at the reading size, on
+  the text's baseline, in the stored bookmark order, in
+  every reading mode (verse-by-verse, paragraph, and
+  Strong's). The ribbons (REQ-BM-3) are unchanged.
 ## 9. Two-level book/chapter picker
 
 - **REQ-PK-1:** The reader's top book menu opens a two-level picker sheet (not
@@ -1290,6 +1302,14 @@ Multiple (KJV Gen 1:1-2):
   render on a blue-gray background instead of the yellow —
   red on bright yellow is low-contrast. This applies in the
   same three modes (in Strong's mode, per speech token).
+  The verse's number prefix — its number, bookmark hearts
+  (REQ-BM-17), note flags, and the spaces around them —
+  takes the background of the verse's first character:
+  the blue-gray when that character is Jesus's speech,
+  the yellow otherwise, so a highlighted verse opening
+  in red does not carry a yellow head (the decision is
+  `HighlightLogic.numberPrefixUsesSpeechBackground`,
+  unit-tested).
 - **REQ-HL-3:** A highlight records the time it was made, the
   chapter, the verse range, and the version it was made in
   (`Highlight` in SwordReader). A multi-run selection becomes

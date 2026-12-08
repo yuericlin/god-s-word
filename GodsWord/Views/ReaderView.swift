@@ -807,6 +807,7 @@ struct ReaderView: View {
 
     private func attributedVerse(number: Int, text: String) -> AttributedString {
         var out = attributedVerseNumber(number)
+        out += attributedBookmarkHearts(for: number)
         out += attributedNoteFlags(for: number)
         out += AttributedString(" ")
         out += AttributedString(text)
@@ -920,6 +921,7 @@ struct ReaderView: View {
     /// their spacing); numbers render small and raised.
     private func attributedVerseTokens(number: Int, tokens: [WordToken]) -> AttributedString {
         var out = attributedVerseNumber(number)
+        out += attributedBookmarkHearts(for: number)
         out += attributedNoteFlags(for: number)
         out += AttributedString(" ")
         // Character ranges of the Jesus-speech tokens, for the
@@ -929,6 +931,9 @@ struct ReaderView: View {
         // built instead of read from jesusSpans.
         var jesusRanges: [(start: Int, end: Int)] = []
         var labelRanges: [(start: Int, end: Int)] = []
+        /// Where the verse's first text character lands, for
+        /// the number prefix's background (REQ-HL-2).
+        var firstTextStart: Int? = nil
         var cursor = out.characters.count
         // Speaker labels (REQ-RS-8) are placed as the string
         // is built, like the Jesus ranges: a label heads the
@@ -958,6 +963,7 @@ struct ReaderView: View {
                 jesusRanges.append((start: cursor,
                                     end: cursor + token.text.count))
             }
+            if firstTextStart == nil { firstTextStart = cursor }
             out += seg
             cursor += token.text.count
             for key in token.strongs {
@@ -984,6 +990,16 @@ struct ReaderView: View {
                       range.end <= out.characters.count else { continue }
                 let r = out.index(out.startIndex, offsetByCharacters: range.start)
                     ..< out.index(out.startIndex, offsetByCharacters: range.end)
+                out[r].backgroundColor = Self.redLetterHighlightColor
+            }
+            // The number prefix takes the speech background
+            // when the verse's first character is Jesus speech
+            // (REQ-HL-2), as in the plain path.
+            if let first = jesusRanges.first,
+               first.start == firstTextStart {
+                let prefix = versePrefixLength(number)
+                let r = out.index(out.startIndex, offsetByCharacters: 0)
+                    ..< out.index(out.startIndex, offsetByCharacters: prefix)
                 out[r].backgroundColor = Self.redLetterHighlightColor
             }
         }
@@ -1030,6 +1046,36 @@ struct ReaderView: View {
         return num
     }
 
+    /// The bookmark hearts after a verse number (REQ-BM-17):
+    /// one ♥ per bookmark pointing at the verse, each in its
+    /// bookmark's color — a chapter-level bookmark's heart
+    /// sits at verse 1 — drawn at the reading size, on the
+    /// text's baseline, before the note flags (REQ-NT-5).
+    private func attributedBookmarkHearts(for verse: Int) -> AttributedString {
+        var out = AttributedString("")
+        for mark in bookmarkHearts(for: verse) {
+            var run = AttributedString("♥")
+            run.font = .system(size: personalData.fontSize, design: .serif)
+            run.foregroundColor = mark.color
+            run.underlineStyle = []
+            out += run
+        }
+        return out
+    }
+
+    /// The bookmarks whose heart shows at a verse
+    /// (REQ-BM-17), in the stored bookmark order: the
+    /// verse's own bookmarks, plus the chapter's at verse 1.
+    private func bookmarkHearts(for verse: Int) -> [Bookmark] {
+        personalData.bookmarks.filter {
+            $0.isAt(testament: history.testament, book: history.book,
+                    chapter: history.chapter, verse: verse)
+                || (verse == 1 && $0.isAt(testament: history.testament,
+                        book: history.book, chapter: history.chapter,
+                        verse: nil))
+        }
+    }
+
     /// The note flags after a verse number (REQ-NT-5): one blue
     /// flag per note covering the verse — its own note, plus the
     /// chapter's at verse 1 and the book's at chapter 1 verse 1 —
@@ -1068,11 +1114,12 @@ struct ReaderView: View {
     }
 
     /// Characters before a verse's text: the number run
-    /// ("\(verse) "), its note flags, and one separator space.
-    /// The span-based painters (red letters, highlights) skip
-    /// exactly this prefix.
+    /// ("\(verse) "), its bookmark hearts, its note flags, and
+    /// one separator space. The span-based painters (red
+    /// letters, highlights) skip exactly this prefix.
     private func versePrefixLength(_ verse: Int) -> Int {
-        "\(verse) ".count + noteFlags(for: verse).count + 1
+        "\(verse) ".count + bookmarkHearts(for: verse).count
+            + noteFlags(for: verse).count + 1
     }
 
     /// Whether a verse-level note's scope covers this verse
@@ -1204,8 +1251,9 @@ struct ReaderView: View {
     }
 
     /// Bright yellow background on a highlighted verse
-    /// (REQ-HL-2): the whole verse — its number, its note
-    /// flags, the spaces around the number, and its text — so
+    /// (REQ-HL-2): the whole verse — its number, its bookmark
+    /// hearts, its note flags, the spaces around the number,
+    /// and its text — so
     /// consecutive highlighted verses read as one band. The
     /// flags keep their blue foreground on the band, so a
     /// noted verse stays visible; the selection's sky blue,
@@ -1228,7 +1276,11 @@ struct ReaderView: View {
     /// over the yellow applyHighlight laid down. Same span
     /// coordinates applyRedLetters uses. No-op when the verse is
     /// not highlighted, red letters are off, or the verse carries
-    /// no speech spans.
+    /// no speech spans. When the verse's first character is
+    /// Jesus speech, the number prefix takes the same
+    /// background, so the band's head matches the text it
+    /// introduces; a verse opening in narration keeps the
+    /// yellow head.
     private func applyRedLetterHighlight(to attr: inout AttributedString, verse: Int) {
         guard highlightedInChapter.contains(verse),
               personalData.showRedLetters,
@@ -1240,6 +1292,11 @@ struct ReaderView: View {
             guard start < end, end <= attr.characters.count else { continue }
             let r = attr.index(attr.startIndex, offsetByCharacters: start)
                 ..< attr.index(attr.startIndex, offsetByCharacters: end)
+            attr[r].backgroundColor = Self.redLetterHighlightColor
+        }
+        if HighlightLogic.numberPrefixUsesSpeechBackground(spans: spans) {
+            let r = attr.index(attr.startIndex, offsetByCharacters: 0)
+                ..< attr.index(attr.startIndex, offsetByCharacters: prefix)
             attr[r].backgroundColor = Self.redLetterHighlightColor
         }
     }
