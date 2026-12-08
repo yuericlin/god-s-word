@@ -329,6 +329,20 @@ public enum HighlightLogic {
         return kept
     }
 
+    /// Whether a highlighted verse's number prefix — its
+    /// number, bookmark hearts, note flags, and the spaces
+    /// around them — takes the Jesus-speech background
+    /// instead of the highlight yellow (REQ-HL-2): it does
+    /// when the verse's first character is Jesus speech,
+    /// i.e. a speech span starts at offset 0, so the
+    /// prefix's background matches the background of the
+    /// text it introduces.
+    public static func numberPrefixUsesSpeechBackground(
+        spans: [(start: Int, end: Int)]
+    ) -> Bool {
+        spans.contains { $0.start == 0 && $0.end > $0.start }
+    }
+
     /// The verses highlighted in one chapter, across all versions
     /// the highlights were made in (REQ-HL-2).
     public static func highlightedVerses(in list: [Highlight],

@@ -1972,6 +1972,22 @@ final class HighlightRequirementsTests: XCTestCase {
                                              book: 1, chapter: 3).isEmpty)
     }
 
+    // REQ-HL-2: a highlighted verse's number prefix takes the
+    // Jesus-speech background only when the verse's first
+    // character is Jesus speech (a span starting at offset 0);
+    // a verse opening in narration keeps the yellow head, and
+    // an empty span at 0 is not speech.
+    func testNumberPrefixUsesSpeechBackground() {
+        XCTAssertTrue(HighlightLogic.numberPrefixUsesSpeechBackground(
+            spans: [(start: 0, end: 12), (start: 20, end: 25)]))
+        XCTAssertFalse(HighlightLogic.numberPrefixUsesSpeechBackground(
+            spans: [(start: 6, end: 12)]))
+        XCTAssertFalse(HighlightLogic.numberPrefixUsesSpeechBackground(
+            spans: []))
+        XCTAssertFalse(HighlightLogic.numberPrefixUsesSpeechBackground(
+            spans: [(start: 0, end: 0)]))
+    }
+
     // REQ-HL-4: removal is by id; unknown ids change nothing.
     func testRemoving() {
         let a = highlight(1, 1, at: t0)
