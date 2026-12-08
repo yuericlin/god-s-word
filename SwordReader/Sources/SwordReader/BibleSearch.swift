@@ -49,6 +49,19 @@ public enum BibleSearch {
         }
     }
 
+    /// One fuzzy matching verse with its likeness score
+    /// (0...1, `FuzzyMatch`), presented in the fuzzy
+    /// section in score order (REQ-SE-3).
+    public struct ScoredHit: Codable, Equatable, Sendable {
+        public var hit: Hit
+        public var score: Double
+
+        public init(hit: Hit, score: Double) {
+            self.hit = hit
+            self.score = score
+        }
+    }
+
     /// The verses whose text contains `query` as a phrase
     /// (case-insensitive), in Bible order. `testament` (1 or 2)
     /// and `book` (0-based overall) restrict the scope when

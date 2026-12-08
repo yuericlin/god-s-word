@@ -11,6 +11,18 @@
 // version's current data — a module re-download or a private
 // version re-import changes the fingerprint and the next
 // search asks to build again.
+//
+// The index also carries a spellfix1 vocabulary table —
+// the version's distinct words with their frequencies —
+// built from the same verses. A search runs in tiers
+// (REQ-SE-3): the exact phrase first, then fuzzy verses
+// (every query word present somewhere in the verse as a
+// partial match), where a query word the version does
+// not contain is corrected against the vocabulary by
+// spellfix1 (SQLite's public-domain extension, vendored
+// under GodsWord/Vendor and registered on every
+// connection below). Indexes written before the
+// vocabulary table existed are treated as not built.
 
 import Foundation
 import SQLite3
@@ -31,6 +43,11 @@ private final class SearchDatabase {
             | SQLITE_OPEN_CREATE
         guard sqlite3_open_v2(path, &db, flags, nil) == SQLITE_OK
         else { return nil }
+        // spellfix1 is compiled into the app (Vendor/
+        // spellfix.c, built with SQLITE_CORE); registering
+        // it on the connection makes its vocabulary table
+        // creatable and queryable.
+        _ = sqlite3_spellfix_init(db, nil, nil)
     }
 
     deinit {
@@ -169,31 +186,203 @@ final class SearchIndexService {
                 "SELECT value FROM meta WHERE key = 'fingerprint'")
         else { return false }
         defer { db.finalize(stmt) }
-        guard db.step(stmt) else { return false }
-        return db.columnText(stmt, 0) == fingerprint(for: version)
+        guard db.step(stmt),
+              db.columnText(stmt, 0) == fingerprint(for: version),
+              let vocab = db.prepare(
+                "SELECT name FROM sqlite_master WHERE name = 'vocab'")
+        else { return false }
+        defer { db.finalize(vocab) }
+        return db.step(vocab)
     }
 
-    /// Run a search against the version's index. Returns nil
-    /// when the version has no valid index (the caller then
-    /// asks to build, REQ-SE-6). Queries of three or more
-    /// characters go to the FTS5 trigram table as a quoted
-    /// phrase; shorter queries fall back to the BibleSearch
-    /// scan over the stored verses (the trigram floor).
-    func search(for version: BibleVersion, query: String,
-                testament: Int? = nil, book: Int? = nil)
-        -> [BibleSearch.Hit]?
+    /// The outcome of one search (REQ-SE-3): the exact
+    /// phrase matches in Bible order, the fuzzy matches
+    /// with their likeness scores in score order, and the
+    /// spelling corrections the fuzzy tier applied (query
+    /// word → vocabulary word).
+    struct SearchOutcome {
+        var exact: [BibleSearch.Hit]
+        var fuzzy: [BibleSearch.ScoredHit]
+        var corrections: [String: String]
+    }
+
+    /// How many fuzzy candidate verses one search fetches
+    /// for scoring — far beyond anything the sections can
+    /// show, so the cap is a performance guard, not a
+    /// results limit.
+    private static let candidateLimit = 1000
+
+    /// Run a search against the version's index. Returns
+    /// nil when the version has no valid index (the caller
+    /// then asks to build, REQ-SE-6). Exact matches:
+    /// queries of three or more characters go to the FTS5
+    /// trigram table as a quoted phrase; shorter queries
+    /// fall back to the BibleSearch scan over the stored
+    /// verses (the trigram floor). Fuzzy matches are
+    /// computed alongside whenever the query has words the
+    /// fuzzy tier can work with (see `fuzzyHits`).
+    func searchAll(for version: BibleVersion, query: String,
+                   testament: Int? = nil, book: Int? = nil)
+        -> SearchOutcome?
     {
         let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !phrase.isEmpty else { return [] }
+        guard !phrase.isEmpty else {
+            return SearchOutcome(exact: [], fuzzy: [], corrections: [:])
+        }
         guard hasIndex(for: version),
               let db = SearchDatabase(path: indexURL(for: version).path,
                                       readOnly: true)
         else { return nil }
+        let exact: [BibleSearch.Hit]
         if phrase.count >= 3 {
-            return ftsHits(db, phrase: phrase, testament: testament, book: book)
+            exact = ftsHits(db, phrase: phrase,
+                            testament: testament, book: book)
+        } else {
+            let entries = storedEntries(db, testament: testament, book: book)
+            exact = BibleSearch.search(entries: entries, query: phrase)
         }
-        let entries = storedEntries(db, testament: testament, book: book)
-        return BibleSearch.search(entries: entries, query: phrase)
+        let fuzzy = fuzzyHits(db, phrase: phrase, testament: testament,
+                              book: book, exact: exact)
+        return SearchOutcome(exact: exact, fuzzy: fuzzy.hits,
+                             corrections: fuzzy.corrections)
+    }
+
+    /// The fuzzy tier (REQ-SE-3): verses where every query
+    /// word appears somewhere as a partial (substring)
+    /// match, scored by `FuzzyMatch`. Candidate generation
+    /// is one FTS query ANDing the query's words of three
+    /// or more characters as quoted (substring) phrases —
+    /// index-only, never a corpus scan — and scoring runs
+    /// over at most `candidateLimit` fetched verses. A
+    /// driving word the version does not contain at all is
+    /// corrected against the spellfix vocabulary first; a
+    /// word with no correction at likeness 0.75 or better
+    /// ends the tier (the word genuinely is not in this
+    /// version). Verses already in the exact results are
+    /// not repeated, and only scores at or above
+    /// `FuzzyMatch.floor` are kept.
+    private func fuzzyHits(
+        _ db: SearchDatabase, phrase: String, testament: Int?,
+        book: Int?, exact: [BibleSearch.Hit]
+    ) -> (hits: [BibleSearch.ScoredHit], corrections: [String: String]) {
+        let queryWords = FuzzyMatch.words(in: phrase)
+        var driving: [String] = []
+        for word in queryWords where word.count >= 3 {
+            if !driving.contains(word) { driving.append(word) }
+        }
+        guard !driving.isEmpty else { return ([], [:]) }
+
+        // Which driving words appear anywhere in the
+        // version (as a substring)? The absent ones are
+        // the correction candidates.
+        var absent: [String] = []
+        for word in driving where !ftsContains(db, word: word) {
+            absent.append(word)
+        }
+        // A lone present word is exactly what the exact
+        // tier already found; the tier adds something only
+        // for several words, or for a corrected one.
+        guard driving.count >= 2 || !absent.isEmpty
+        else { return ([], [:]) }
+        var corrections: [String: (word: String, likeness: Double)] = [:]
+        for word in absent {
+            guard let fix = correction(db, for: word)
+            else { return ([], [:]) }
+            corrections[word] = fix
+        }
+
+        var sql = """
+            SELECT v.overall, v.chapter, v.verse, v.text FROM verses v
+            JOIN verses_fts f ON f.rowid = v.rowid
+            WHERE verses_fts MATCH ?
+            """
+        if let book { sql += " AND v.overall = \(book)" }
+        if let testament {
+            sql += testament == 1 ? " AND v.overall < 39"
+                : " AND v.overall >= 39"
+        }
+        sql += " ORDER BY v.overall, v.chapter, v.verse"
+            + " LIMIT \(Self.candidateLimit)"
+        guard let stmt = db.prepare(sql) else { return ([], [:]) }
+        defer { db.finalize(stmt) }
+        let match = driving
+            .map { quoted(corrections[$0]?.word ?? $0) }
+            .joined(separator: " AND ")
+        db.bindText(stmt, 1, match)
+        let exactKeys = Set(exact.map {
+            "\($0.overall):\($0.chapter):\($0.verse)"
+        })
+        var scored: [BibleSearch.ScoredHit] = []
+        while db.step(stmt) {
+            let hit = BibleSearch.Hit(
+                overall: db.columnInt(stmt, 0),
+                chapter: db.columnInt(stmt, 1),
+                verse: db.columnInt(stmt, 2))
+            if exactKeys.contains(
+                "\(hit.overall):\(hit.chapter):\(hit.verse)") { continue }
+            guard let text = db.columnText(stmt, 3),
+                  let score = FuzzyMatch.score(
+                    queryWords: queryWords, verseText: text,
+                    corrections: corrections),
+                  score >= FuzzyMatch.floor - 1e-9
+            else { continue }
+            scored.append(BibleSearch.ScoredHit(hit: hit, score: score))
+        }
+        scored.sort {
+            if $0.score != $1.score { return $0.score > $1.score }
+            if $0.hit.overall != $1.hit.overall {
+                return $0.hit.overall < $1.hit.overall
+            }
+            if $0.hit.chapter != $1.hit.chapter {
+                return $0.hit.chapter < $1.hit.chapter
+            }
+            return $0.hit.verse < $1.hit.verse
+        }
+        return (scored, corrections.mapValues { $0.word })
+    }
+
+    /// A string as an FTS5 quoted phrase (inner quotes
+    /// doubled).
+    private func quoted(_ text: String) -> String {
+        "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+
+    /// Whether any verse in the version contains the word
+    /// as a substring (one FTS probe).
+    private func ftsContains(_ db: SearchDatabase, word: String) -> Bool {
+        guard let stmt = db.prepare("""
+            SELECT rowid FROM verses_fts
+            WHERE verses_fts MATCH ? LIMIT 1
+            """) else { return false }
+        defer { db.finalize(stmt) }
+        db.bindText(stmt, 1, quoted(word))
+        return db.step(stmt)
+    }
+
+    /// The spellfix vocabulary's closest word to a query
+    /// word the version does not contain, with its
+    /// likeness, or nil when even the closest word is
+    /// below 0.75. spellfix's distance is a weighted edit
+    /// cost (a plain edit is 100, common typo patterns
+    /// cost less), so likeness = 1 − distance/(100 × the
+    /// longer length) is an approximation — deliberately
+    /// so; the verse score's own floor is the final gate.
+    private func correction(
+        _ db: SearchDatabase, for word: String
+    ) -> (word: String, likeness: Double)? {
+        guard let stmt = db.prepare("""
+            SELECT word, distance FROM vocab
+            WHERE word MATCH ? LIMIT 1
+            """) else { return nil }
+        defer { db.finalize(stmt) }
+        db.bindText(stmt, 1, word)
+        guard db.step(stmt), let candidate = db.columnText(stmt, 0)
+        else { return nil }
+        let distance = db.columnInt(stmt, 1)
+        let likeness = 1.0 - Double(distance)
+            / (100.0 * Double(max(word.count, candidate.count)))
+        guard likeness >= 0.75 else { return nil }
+        return (candidate, likeness)
     }
 
     /// FTS5 trigram phrase search: the query as a double-quoted
@@ -374,6 +563,32 @@ final class SearchIndexService {
         } else { ok = false }
         ok = ok && db.exec(
             "INSERT INTO verses_fts(verses_fts) VALUES('rebuild')")
+        ok = ok && db.exec(
+            "CREATE VIRTUAL TABLE vocab USING spellfix1")
+        if ok {
+            // The vocabulary: the version's distinct words
+            // (3-30 characters) with their frequencies as
+            // spellfix ranks, so common words win its
+            // corrections.
+            var counts: [String: Int] = [:]
+            for entry in entries {
+                for word in FuzzyMatch.words(in: entry.text)
+                where word.count >= 3 && word.count <= 30 {
+                    counts[word, default: 0] += 1
+                }
+            }
+            if let stmt = db.prepare(
+                "INSERT INTO vocab(word, rank) VALUES (?, ?)")
+            {
+                for word in counts.keys.sorted() {
+                    db.reset(stmt)
+                    db.bindText(stmt, 1, word)
+                    db.bindInt(stmt, 2, counts[word] ?? 0)
+                    if !db.run(stmt) { ok = false; break }
+                }
+                db.finalize(stmt)
+            } else { ok = false }
+        }
         ok = ok && db.exec("COMMIT")
         return ok
     }

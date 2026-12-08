@@ -36,6 +36,13 @@ final class SearchSession {
     /// main-actor isolated, the session is not.)
     static let pageSize = 100
 
+    /// The fuzzy display floor starts here; Load More
+    /// steps it down once the band above it is exhausted
+    /// (REQ-SE-3).
+    static let fuzzyStartFloor = 0.75
+    static let fuzzyStep = 0.10
+    static let fuzzyHardFloor = 0.50
+
     var query = ""
     var scope: SearchScope = .all
     /// The book the Book scope searches (an overall
@@ -50,6 +57,14 @@ final class SearchSession {
     /// the version being read.
     var versionID: String?
     var hasResults = false
+    /// The fuzzy tier's results (score order) and the
+    /// corrections it applied, re-derived with the exact
+    /// results whenever a search runs — kept in memory
+    /// only, like the hits themselves; of the fuzzy
+    /// state, only the floor is remembered.
+    var fuzzyHits: [BibleSearch.ScoredHit] = []
+    var corrections: [String: String] = [:]
+    var fuzzyFloor = SearchSession.fuzzyStartFloor
 
     private let defaults = UserDefaults.standard
 
@@ -66,6 +81,11 @@ final class SearchSession {
         scopeBookOverall = scopeBook > 0 ? scopeBook - 1 : nil
         versionID = defaults.string(forKey: "gw.search.version.v1")
         hasResults = defaults.bool(forKey: "gw.search.has.v1")
+        let savedFloor = defaults.double(forKey: "gw.search.fuzzyfloor.v1")
+        if savedFloor >= SearchSession.fuzzyHardFloor,
+           savedFloor <= SearchSession.fuzzyStartFloor {
+            fuzzyFloor = savedFloor
+        }
         // A scope saved by a build that still had Current
         // Book meant the book that search ran in, kept as
         // the result book; it is Book now, with
@@ -87,6 +107,7 @@ final class SearchSession {
         defaults.set(shownCount, forKey: "gw.search.shown.v1")
         defaults.set(versionID, forKey: "gw.search.version.v1")
         defaults.set(hasResults, forKey: "gw.search.has.v1")
+        defaults.set(fuzzyFloor, forKey: "gw.search.fuzzyfloor.v1")
     }
 
     /// Forget the remembered search entirely — query,
@@ -101,6 +122,9 @@ final class SearchSession {
         hits = []
         shownCount = SearchSession.pageSize
         hasResults = false
+        fuzzyHits = []
+        corrections = [:]
+        fuzzyFloor = SearchSession.fuzzyStartFloor
         save()
     }
 }
@@ -367,25 +391,57 @@ struct BibleSearchView: View {
             }
             .padding(.top, 24)
             Spacer()
-        } else if session.hasResults, !session.hits.isEmpty {
-            let shown = Array(session.hits.prefix(session.shownCount))
-            let groups = BibleSearch.grouped(shown)
-            let bookCount = Set(session.hits.map(\.overall)).count
+        } else if session.hasResults,
+                  !session.hits.isEmpty || !session.fuzzyHits.isEmpty {
+            let displayedFuzzy = session.fuzzyHits.filter {
+                $0.score >= session.fuzzyFloor - 0.000001
+            }
+            let shownExact = Array(session.hits.prefix(session.shownCount))
+            let shownFuzzy = Array(displayedFuzzy.prefix(
+                max(0, session.shownCount - shownExact.count)))
+            let shownTotal = shownExact.count + shownFuzzy.count
+            let poolTotal = session.hits.count + displayedFuzzy.count
+            let bookCount = Set(session.hits.map(\.overall)
+                + displayedFuzzy.map { $0.hit.overall }).count
             VStack(alignment: .leading, spacing: 8) {
-                Text("Showing \(shown.count) of \(session.hits.count) verses in \(bookCount) books · \(version.shortLabel)")
+                Text(countLine(shown: shownTotal, total: poolTotal,
+                               fuzzy: displayedFuzzy.count,
+                               books: bookCount))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(groups, id: \.overall) { group in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(version.bookName(overall: group.overall))
+                        if !shownExact.isEmpty {
+                            if !session.fuzzyHits.isEmpty {
+                                Text("Exact matches")
                                     .font(.headline)
-                                Text(attributedRefs(group.refs, overall: group.overall))
-                                    .lineSpacing(4)
+                            }
+                            ForEach(BibleSearch.grouped(shownExact),
+                                    id: \.overall) { group in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(version.bookName(overall: group.overall))
+                                        .font(.headline)
+                                    Text(attributedRefs(group.refs,
+                                                         overall: group.overall))
+                                        .lineSpacing(4)
+                                }
                             }
                         }
-                        if session.shownCount < session.hits.count {
+                        if !shownFuzzy.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Fuzzy matches")
+                                    .font(.headline)
+                                if !session.corrections.isEmpty {
+                                    Text(correctionsText)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                ForEach(shownFuzzy.indices, id: \.self) { index in
+                                    fuzzyRow(shownFuzzy[index])
+                                }
+                            }
+                        }
+                        if canLoadMore(displayedFuzzyCount: displayedFuzzy.count) {
                             HStack {
                                 Spacer()
                                 Button { loadMore() } label: {
@@ -426,7 +482,7 @@ struct BibleSearchView: View {
             return "The remembered results need the search index. Tap Search to run “\(session.query)” again."
         }
         if session.hasResults {
-            return "No verses in \(version.shortLabel) contain “\(session.query)” in this scope."
+            return "No verses in \(version.shortLabel) match “\(session.query)” in this scope."
         }
         return "Search \(version.shortLabel) for a word or phrase."
     }
@@ -434,6 +490,73 @@ struct BibleSearchView: View {
     /// One book group's references as a single line of links
     /// ("3:16, 5:24"), the treatment commentary references get
     /// (REQ-AP-19).
+    /// The count line over the results; when the fuzzy
+    /// tier found anything, the combined wording names
+    /// the exact and fuzzy counts.
+    private func countLine(shown: Int, total: Int, fuzzy: Int,
+                           books: Int) -> String {
+        if session.fuzzyHits.isEmpty {
+            return "Showing \(shown) of \(total) verses in \(books) books"
+                + " · \(version.shortLabel)"
+        }
+        return "Showing \(shown) of \(total) verses"
+            + " (\(session.hits.count) exact · \(fuzzy) fuzzy)"
+            + " in \(books) books · \(version.shortLabel)"
+    }
+
+    /// The fuzzy tier's corrections, named under its
+    /// header: "“jerusalm” searched as “jerusalem”".
+    private var correctionsText: String {
+        session.corrections.keys.sorted().map { typed in
+            "“\(typed)” searched as “\(session.corrections[typed] ?? typed)”"
+        }.joined(separator: "; ")
+    }
+
+    /// One fuzzy result row: the book name, the reference
+    /// link (the same treatment as the exact groups), and
+    /// the likeness as a percent.
+    private func fuzzyRow(_ scored: BibleSearch.ScoredHit) -> some View {
+        HStack(spacing: 6) {
+            Text(version.bookName(overall: scored.hit.overall))
+                .font(.callout)
+            Text(attributedRefs(
+                [(chapter: scored.hit.chapter, verse: scored.hit.verse)],
+                overall: scored.hit.overall))
+            Spacer()
+            Text("\(Int((scored.score * 100).rounded()))%")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Whether Load More can show anything more: verses
+    /// left in the pool at the current fuzzy floor, or a
+    /// lower floor still to dig to with verses beneath
+    /// this one.
+    private func canLoadMore(displayedFuzzyCount: Int) -> Bool {
+        if session.shownCount < session.hits.count + displayedFuzzyCount {
+            return true
+        }
+        return session.fuzzyFloor > SearchSession.fuzzyHardFloor
+            && session.fuzzyHits.count > displayedFuzzyCount
+    }
+
+    /// Load More: page through the pool at the current
+    /// floor; once everything above the floor is shown,
+    /// dig — lower the floor a step (REQ-SE-3).
+    private func loadMore() {
+        let displayedFuzzyCount = session.fuzzyHits.filter {
+            $0.score >= session.fuzzyFloor - 0.000001
+        }.count
+        if session.shownCount >= session.hits.count + displayedFuzzyCount {
+            session.fuzzyFloor = max(SearchSession.fuzzyHardFloor,
+                                     session.fuzzyFloor
+                                        - SearchSession.fuzzyStep)
+        }
+        session.shownCount += SearchSession.pageSize
+        session.save()
+    }
+
     private func attributedRefs(_ refs: [(chapter: Int, verse: Int)],
                                 overall: Int) -> AttributedString
     {
@@ -532,16 +655,19 @@ struct BibleSearchView: View {
             testament = nil
             book = session.scopeBookOverall ?? currentOverall
         }
-        guard let hits = SearchIndexService.shared.search(
+        guard let outcome = SearchIndexService.shared.searchAll(
             for: version, query: session.query,
             testament: testament, book: book)
         else {
             needsResearch = true
             return
         }
-        session.hits = hits
+        session.hits = outcome.exact
+        session.fuzzyHits = outcome.fuzzy
+        session.corrections = outcome.corrections
         if !restore {
             session.shownCount = SearchSession.pageSize
+            session.fuzzyFloor = SearchSession.fuzzyStartFloor
             session.versionID = version.id
         }
         session.hasResults = true
@@ -549,8 +675,4 @@ struct BibleSearchView: View {
         session.save()
     }
 
-    private func loadMore() {
-        session.shownCount += SearchSession.pageSize
-        session.save()
-    }
 }
