@@ -46,9 +46,12 @@ struct HistoryView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 27)
                                 .overlay(alignment: .leading) {
+                                    // Yellow, the selection
+                                    // buttons' active color
+                                    // (Dec 8, 2026).
                                     Image(systemName: "book")
                                         .font(.subheadline)
-                                        .foregroundStyle(.blue)
+                                        .foregroundStyle(.yellow)
                                 }
                                 .padding(.bottom, 11)
                             Rectangle()

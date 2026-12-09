@@ -96,7 +96,7 @@ A('\tobjects = {')
 A('')
 A('/* Begin PBXBuildFile section */')
 for s in sources:
-    extra = ' settings = {COMPILER_FLAGS = "-DSQLITE_CORE"; };' \
+    extra = ' settings = {COMPILER_FLAGS = "-DSQLITE_CORE -Wno-shorten-64-to-32"; };' \
         if s.endswith("spellfix.c") else ''
     A(f'\t\t{I("buildfile:" + s)} /* {os.path.basename(s)} in Sources */ = {{isa = PBXBuildFile; fileRef = {I("fileref:" + s)} /* {os.path.basename(s)} */;{extra} }};')
 for r in resources:
@@ -301,8 +301,8 @@ common_target = {
     "DEVELOPMENT_TEAM": '""',
     "INFOPLIST_FILE": "GodsWord/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "1.2.39",
-    "CURRENT_PROJECT_VERSION": "45",
+    "MARKETING_VERSION": "1.2.40",
+    "CURRENT_PROJECT_VERSION": "46",
     "SWIFT_OBJC_BRIDGING_HEADER": "GodsWord/GodsWord-Bridging-Header.h",
     "PRODUCT_BUNDLE_IDENTIFIER": "com.lys.godsword",
     "PRODUCT_NAME": '"$(TARGET_NAME)"',

@@ -4,7 +4,8 @@
 // One entry is one chapter. Reading it again within 24 hours of the entry's
 // earliest visit joins that entry (a new timestamp, and the version if it is
 // new) instead of adding another; after that it starts a new entry. The log
-// is most-recent-first.
+// is ordered by each entry's earliest visit — its first read time — most
+// recent first (REQ-HI-3).
 
 import Foundation
 
@@ -121,9 +122,11 @@ public enum ReadingHistoryLog {
     /// and each Load More chunk after it (REQ-HI-9).
     public static let displayLimit = 20
 
-    /// Records a visit. Joins the most recent entry for the same chapter
-    /// that started within `mergeWindow` of `now` (moving it to the front);
-    /// otherwise adds a new entry at the front. Capped at `limit`.
+    /// Records a visit. Joins the entry for the same chapter that
+    /// started within `mergeWindow` of `now`, without moving it;
+    /// otherwise adds a new entry. The log stays ordered by each
+    /// entry's earliest visit, most recent first (REQ-HI-3), so a
+    /// revisit never reorders the list. Capped at `limit`.
     public static func recording(moduleID: String, bookName: String,
                                  testament: Int, book: Int, chapter: Int,
                                  at now: Date = Date(),
@@ -139,20 +142,21 @@ public enum ReadingHistoryLog {
             var entry = out.remove(at: i)
             entry.bookName = bookName
             entry.noteVisit(moduleID: moduleID, at: now)
-            out.insert(entry, at: 0)
+            out.append(entry)
         } else {
-            out.insert(ReadingHistoryEntry(bookName: bookName, testament: testament,
+            out.append(ReadingHistoryEntry(bookName: bookName, testament: testament,
                                            book: book, chapter: chapter,
-                                           moduleIDs: [moduleID], timestamps: [now]),
-                       at: 0)
+                                           moduleIDs: [moduleID], timestamps: [now]))
         }
+        out.sort { $0.earliest > $1.earliest }
         if out.count > limit { out = Array(out.prefix(limit)) }
         return out
     }
 
     /// Merges entries recorded before combining existed: for each chapter,
     /// entries that start within `mergeWindow` of an earlier entry's start
-    /// become one. Most recent first. Safe to apply repeatedly.
+    /// become one. Ordered by first read time, most recent first
+    /// (REQ-HI-3). Safe to apply repeatedly.
     public static func combined(_ log: [ReadingHistoryEntry]) -> [ReadingHistoryEntry] {
         var out: [ReadingHistoryEntry] = []
         for entry in log.sorted(by: { $0.earliest < $1.earliest }) {
@@ -165,7 +169,7 @@ public enum ReadingHistoryLog {
                 out.append(entry)
             }
         }
-        return out.sorted { $0.lastVisit > $1.lastVisit }
+        return out.sorted { $0.earliest > $1.earliest }
     }
 
     /// The entries to show (the most recent `limit` — one chunk unless a

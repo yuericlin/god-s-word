@@ -807,7 +807,7 @@ struct ReaderView: View {
 
     private func attributedVerse(number: Int, text: String) -> AttributedString {
         var out = attributedVerseNumber(number)
-        out += attributedBookmarkHearts(for: number)
+        out += attributedBookmarkFlags(for: number)
         out += attributedNoteFlags(for: number)
         out += AttributedString(" ")
         out += AttributedString(text)
@@ -921,7 +921,7 @@ struct ReaderView: View {
     /// their spacing); numbers render small and raised.
     private func attributedVerseTokens(number: Int, tokens: [WordToken]) -> AttributedString {
         var out = attributedVerseNumber(number)
-        out += attributedBookmarkHearts(for: number)
+        out += attributedBookmarkFlags(for: number)
         out += attributedNoteFlags(for: number)
         out += AttributedString(" ")
         // Character ranges of the Jesus-speech tokens, for the
@@ -1046,15 +1046,15 @@ struct ReaderView: View {
         return num
     }
 
-    /// The bookmark hearts after a verse number (REQ-BM-17):
-    /// one ♥ per bookmark pointing at the verse, each in its
-    /// bookmark's color — a chapter-level bookmark's heart
+    /// The bookmark flags after a verse number (REQ-BM-17):
+    /// one ⚑ per bookmark pointing at the verse, each in its
+    /// bookmark's color — a chapter-level bookmark's flag
     /// sits at verse 1 — drawn at the reading size, on the
-    /// text's baseline, before the note flags (REQ-NT-5).
-    private func attributedBookmarkHearts(for verse: Int) -> AttributedString {
+    /// text's baseline, before the note marks (REQ-NT-5).
+    private func attributedBookmarkFlags(for verse: Int) -> AttributedString {
         var out = AttributedString("")
-        for mark in bookmarkHearts(for: verse) {
-            var run = AttributedString("♥")
+        for mark in bookmarkFlags(for: verse) {
+            var run = AttributedString("⚑")
             run.font = .system(size: personalData.fontSize, design: .serif)
             run.foregroundColor = mark.color
             run.underlineStyle = []
@@ -1063,10 +1063,10 @@ struct ReaderView: View {
         return out
     }
 
-    /// The bookmarks whose heart shows at a verse
+    /// The bookmarks whose flag shows at a verse
     /// (REQ-BM-17), in the stored bookmark order: the
     /// verse's own bookmarks, plus the chapter's at verse 1.
-    private func bookmarkHearts(for verse: Int) -> [Bookmark] {
+    private func bookmarkFlags(for verse: Int) -> [Bookmark] {
         personalData.bookmarks.filter {
             $0.isAt(testament: history.testament, book: history.book,
                     chapter: history.chapter, verse: verse)
@@ -1076,15 +1076,15 @@ struct ReaderView: View {
         }
     }
 
-    /// The note flags after a verse number (REQ-NT-5): one blue
-    /// flag per note covering the verse — its own note, plus the
+    /// The note marks after a verse number (REQ-NT-5): one blue
+    /// ❐ per note covering the verse — its own note, plus the
     /// chapter's at verse 1 and the book's at chapter 1 verse 1 —
-    /// each tappable to open its note (REQ-NT-6). The flags are
+    /// each tappable to open its note (REQ-NT-6). The marks are
     /// drawn at the reading size, on the text's baseline.
     private func attributedNoteFlags(for verse: Int) -> AttributedString {
         var out = AttributedString("")
         for flag in noteFlags(for: verse) {
-            var run = AttributedString("⚑")
+            var run = AttributedString("❐")
             run.font = .system(size: personalData.fontSize, design: .serif)
             run.foregroundColor = .blue
             run.underlineStyle = []
@@ -1114,16 +1114,16 @@ struct ReaderView: View {
     }
 
     /// Characters before a verse's text: the number run
-    /// ("\(verse) "), its bookmark hearts, its note flags, and
+    /// ("\(verse) "), its bookmark flags, its note marks, and
     /// one separator space. The span-based painters (red
     /// letters, highlights) skip exactly this prefix.
     private func versePrefixLength(_ verse: Int) -> Int {
-        "\(verse) ".count + bookmarkHearts(for: verse).count
+        "\(verse) ".count + bookmarkFlags(for: verse).count
             + noteFlags(for: verse).count + 1
     }
 
     /// Whether a verse-level note's scope covers this verse
-    /// (REQ-NT-23): the note's flag sits at its anchor verse
+    /// (REQ-NT-23): the note's mark sits at its anchor verse
     /// (REQ-NT-5), but its scope can cover further verses.
     private func verseHasNoteCoverage(_ verse: Int) -> Bool {
         personalData.verseNotes.keys.contains { key in
@@ -1252,10 +1252,10 @@ struct ReaderView: View {
 
     /// Bright yellow background on a highlighted verse
     /// (REQ-HL-2): the whole verse — its number, its bookmark
-    /// hearts, its note flags, the spaces around the number,
+    /// flags, its note marks, the spaces around the number,
     /// and its text — so
     /// consecutive highlighted verses read as one band. The
-    /// flags keep their blue foreground on the band, so a
+    /// marks keep their blue foreground on the band, so a
     /// noted verse stays visible; the selection's sky blue,
     /// applied after this, covers the yellow while the verse
     /// is selected.
