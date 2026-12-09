@@ -111,7 +111,7 @@ Multiple (KJV Gen 1:1-2):
   creates a chapter-level note (REQ-NT-15).
 
 ### Indicator
-- **REQ-NT-5:** A verse shows one blue flag (⚑, U+2691) per note covering
+- **REQ-NT-5:** A verse shows one blue square (❐, U+2750) per note covering
   it, right after its verse number, drawn at the reading
   size with no baseline offset, in
   scope order: the book's note (at chapter 1 verse 1 only), the
@@ -119,12 +119,14 @@ Multiple (KJV Gen 1:1-2):
   one per note anchored at the verse (a verse can carry several,
   one per scope, REQ-NT-22), narrowest scope first
   (`NoteFlagLogic`). The Notes tab's note rows carry the same
-  flag before their title line. (A yellow background on the number carried this
+  square before their title line. (A yellow background on the number carried this
   hint until Nov 24, 2026; a sticky-note icon beside the number was
-  tried on Nov 7, 2026 and reverted the same day.)
-- **REQ-NT-6:** Tapping a flag opens the editor for that flag's note: the
-  verse flag the verse note, the chapter flag the chapter note, the
-  book flag the book note.
+  tried on Nov 7, 2026 and reverted the same day. The mark was a
+  flag (⚑, U+2691) until Dec 9, 2026, when the flag moved to the
+  bookmarks (REQ-BM-17) and the square took its place.)
+- **REQ-NT-6:** Tapping a square opens the editor for that square's note: the
+  verse square the verse note, the chapter square the chapter note, the
+  book square the book note.
 
 - **REQ-NT-7:** The note editor auto-focuses on appear: cursor shows and the
   keyboard comes up (via `@FocusState` with a 0.4s delay after the sheet
@@ -260,10 +262,10 @@ Multiple (KJV Gen 1:1-2):
   With no selection, the note is for the entire chapter (the
   panel's Add Note, the reading area's long-press menu). Chapter
   and book notes are separate contexts in their own stores: a
-  chapter note's flag sits at verse 1, but selecting verse 1
+  chapter note's mark sits at verse 1, but selecting verse 1
   targets the verse-1 note, never the chapter note; and a book
   note can only be created from the Book sub-tab's Add Note
-  button. Editing a note — from a flag, a Notes row, or an
+  button. Editing a note — from a mark, a Notes row, or an
   exact-match selection — never changes its scope: a different
   selection is a different note. The Notes list's title line and
   the note editor's title show the scope — "Book C:4, 6", ranges
@@ -272,13 +274,13 @@ Multiple (KJV Gen 1:1-2):
   store keyed by anchor; those scopes fold into the keys on
   launch, on backup apply, and on iCloud load, carrying text,
   order, times, and source with them.)
-- **REQ-NT-23:** In addition to its flag (REQ-NT-5), a
+- **REQ-NT-23:** In addition to its mark (REQ-NT-5), a
   verse-level note underlines the text of every verse in its
-  scope (REQ-NT-22) with a dotted underline in the flag's
+  scope (REQ-NT-22) with a dotted underline in the mark's
   blue. (SwiftUI's line style has patterns but no
   thickness; a thick style is dropped by Text entirely,
   which is how the first build lost the underline.) The underline covers the verse text only — never the
-  verse number or the flags — in both the plain and the
+  verse number or the marks — in both the plain and the
   Strong's renderings. Chapter and book notes get no
   underline.
 - **REQ-BP-1:** The panel has one section: **Bookmarks**. (It previously
@@ -562,7 +564,7 @@ Multiple (KJV Gen 1:1-2):
   with the chapter's other bookmarks (REQ-BM-3), and jumping to
   it from the panel lands on its verse (REQ-BM-5). (Per-verse
   ribbons/icons next to the verse number were tried and
-  reverted on Nov 7, 2026; the bookmark heart of REQ-BM-17
+  reverted on Nov 7, 2026; the bookmark flag of REQ-BM-17
   is the later, narrower form of the idea.) The bookmark editor gains a Verse
   picker ("Chapter only", or a verse of the chosen chapter) so
   a bookmark's level can be set or cleared by hand, and
@@ -632,16 +634,18 @@ Multiple (KJV Gen 1:1-2):
   bookmarks panel's labeled ribbons keep their fixed
   52pt height.)
 - **REQ-BM-17:** In the reader, a verse shows one
-  heart (♥, U+2665) per bookmark pointing at it, each in
+  flag (⚑, U+2691) per bookmark pointing at it, each in
   its bookmark's color, immediately after the verse
   number and before any note
-  flags (REQ-NT-5): a verse-level bookmark's heart sits
-  at its verse, and a chapter-level bookmark's heart
+  marks (REQ-NT-5): a verse-level bookmark's flag sits
+  at its verse, and a chapter-level bookmark's flag
   sits at verse 1, mirroring how chapter notes place
-  their flag. Hearts are drawn at the reading size, on
+  their mark. Flags are drawn at the reading size, on
   the text's baseline, in the stored bookmark order, in
   every reading mode (verse-by-verse, paragraph, and
   Strong's). The ribbons (REQ-BM-3) are unchanged.
+  (A heart, ♥ U+2665, carried this from Dec 8, 2026
+  until the flag replaced it on Dec 9, 2026.)
 ## 9. Two-level book/chapter picker
 
 - **REQ-PK-1:** The reader's top book menu opens a two-level picker sheet (not
@@ -1298,18 +1302,18 @@ Multiple (KJV Gen 1:1-2):
   belong to the passage, not to a version (like bookmarks,
   REQ-BM-11). The rendering applies in verse-by-verse,
   paragraph, and Strong's modes. The yellow covers the
-  whole verse — its number, its note flags (REQ-NT-5), and
+  whole verse — its number, its note marks (REQ-NT-5), and
   the spaces around it, and the space joining it to a
   highlighted neighbor — so consecutive highlighted verses
-  read as one band; the flags keep their blue foreground on
+  read as one band; the marks keep their blue foreground on
   the band, so a noted verse stays visible. The selection's
   sky blue covers the yellow while the verse is selected. Where a highlighted verse's text is
   Jesus's speech and red letters are on, the speech spans
   render on a blue-gray background instead of the yellow —
   red on bright yellow is low-contrast. This applies in the
   same three modes (in Strong's mode, per speech token).
-  The verse's number prefix — its number, bookmark hearts
-  (REQ-BM-17), note flags, and the spaces around them —
+  The verse's number prefix — its number, bookmark flags
+  (REQ-BM-17), note marks, and the spaces around them —
   takes the background of the verse's first character:
   the blue-gray when that character is Jesus's speech,
   the yellow otherwise, so a highlighted verse opening

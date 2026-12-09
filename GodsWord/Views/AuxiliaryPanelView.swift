@@ -862,9 +862,9 @@ struct AuxiliaryPanelView: View {
                 openNoteEditor(row)
             } label: {
                 HStack(spacing: 4) {
-                    // The reader's note flag (REQ-NT-5), in its
+                    // The reader's note mark (REQ-NT-5), in its
                     // blue, before the title.
-                    Text("⚑")
+                    Text("❐")
                         .foregroundStyle(.blue)
                     Text(row.reference + sourceSuffix(row.source)
                          + noteDateSuffix(row.updated))
