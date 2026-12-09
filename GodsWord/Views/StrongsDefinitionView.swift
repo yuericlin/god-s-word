@@ -8,7 +8,9 @@
 // When the caller supplies a Strong's version, the entry ends
 // with a footnote — a rule, then "✽ Found in: N verses" with
 // the count a link to the list of those verses (REQ-ST-9),
-// counted from the version's search index.
+// counted from the version's search index. The entry's own
+// number carries a gray ✽ in the text as the footnote's
+// reference mark; both ✽ are gray.
 
 import SwiftUI
 import SwordReader
@@ -155,7 +157,10 @@ struct StrongsDefinitionView: View {
     /// taps and navigates in place. Scripture citations in the
     /// text between Strong's references are links too, in the
     /// same blue and underline as commentary references
-    /// (REQ-AP-19), when a version was supplied.
+    /// (REQ-AP-19), when a version was supplied. When the
+    /// footnote shows, a gray ✽ goes right after the entry's
+    /// own number at the head of the text, as the footnote's
+    /// reference mark (REQ-ST-9).
     private func attributed(_ definition: String) -> AttributedString {
         var out = AttributedString()
         for segment in StrongsReferences.segments(in: definition,
@@ -186,6 +191,22 @@ struct StrongsDefinitionView: View {
                 out += run
             }
         }
+        // The footnote's reference mark (REQ-ST-9): a gray ✽
+        // right after the entry's own number at the head of
+        // the text, whenever the footnote shows. Lexicon
+        // entries open with that number as plain text; the
+        // ChiUns extension entries (H9001–H9004) carry no
+        // number in their text and get no mark.
+        if let version, version.supportsStrongs {
+            let digits = definition.prefix(while: { $0.isNumber })
+            if !digits.isEmpty,
+               Int(digits) == Int(currentKey.dropFirst()) {
+                var star = AttributedString("✽")
+                star.foregroundColor = .secondary
+                out.insert(star, at: out.index(
+                    out.startIndex, offsetByCharacters: digits.count))
+            }
+        }
         return out
     }
 
@@ -211,7 +232,7 @@ struct StrongsDefinitionView: View {
     }
 
     /// The entry's footnote (REQ-ST-9): a rule, then
-    /// "✽ Found in: N verses" — the count itself a blue,
+    /// "✽ Found in: N verses" — the ✽ gray, the count itself a blue,
     /// underlined link pushing the hits page. Before the
     /// version's index is built, the footnote offers the
     /// build in the count's place; while it runs, the
@@ -233,7 +254,8 @@ struct StrongsDefinitionView: View {
                     }
                 } else if let hits = strongsHits {
                     HStack(spacing: 4) {
-                        Text("✽ Found in:")
+                        Text("✽").foregroundStyle(.secondary)
+                        Text("Found in:")
                         if hits.isEmpty {
                             Text("0 verses")
                         } else {
@@ -248,7 +270,8 @@ struct StrongsDefinitionView: View {
                     }
                 } else {
                     HStack(spacing: 4) {
-                        Text("✽ Found in:")
+                        Text("✽").foregroundStyle(.secondary)
+                        Text("Found in:")
                         Button("Build Index") {
                             showingBuildConfirm = true
                         }

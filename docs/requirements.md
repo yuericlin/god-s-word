@@ -350,7 +350,12 @@ Multiple (KJV Gen 1:1-2):
   where N is the number of verses in that version whose
   Strong's tokens carry the entry's number (a verse counts
   once however often the word occurs in it), and the
-  number itself is a blue, underlined link. The counts
+  number itself is a blue, underlined link. The ✽ is
+  gray, and the same gray ✽ sits immediately after the
+  entry's own number at the head of the entry text, as
+  the footnote's reference mark; the ChiUns extension
+  entries (H9001–H9004), whose text carries no number,
+  get no in-text mark. The counts
   read from the version's search index (REQ-SE-6), whose
   build also records every (Strong's key, verse) pair
   from the version's word tokens; before the index is
