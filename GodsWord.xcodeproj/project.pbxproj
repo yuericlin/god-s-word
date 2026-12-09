@@ -21,7 +21,7 @@
 		356A1C366C6D572A87228DA5 /* CommentaryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 262C13665D81571B85532342 /* CommentaryService.swift */; };
 		E3D05EA062985F63A7ED1E86 /* SpeechService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72FDEBCCA81D533C81E7B330 /* SpeechService.swift */; };
 		CD01E3A9A6A2507480CA9062 /* SearchIndexService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C061597B56AB5A47832B7CC4 /* SearchIndexService.swift */; };
-		31C3267621E9507D948DCECA /* spellfix.c in Sources */ = {isa = PBXBuildFile; fileRef = 053059DCB3025AAB836F0AAC /* spellfix.c */; settings = {COMPILER_FLAGS = "-DSQLITE_CORE"; }; };
+		31C3267621E9507D948DCECA /* spellfix.c in Sources */ = {isa = PBXBuildFile; fileRef = 053059DCB3025AAB836F0AAC /* spellfix.c */; settings = {COMPILER_FLAGS = "-DSQLITE_CORE -Wno-shorten-64-to-32"; }; };
 		F0541EB7FDB45E1CA4B57ECC /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1265A3BEC5EE5E008AA46C2D /* LibraryView.swift */; };
 		4480D067D1C55ECE90727D77 /* BooksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4640D866555568EA55879C4 /* BooksView.swift */; };
 		05873CC235225784B7C0F264 /* ChaptersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BBA36552A5953DFB2A60413 /* ChaptersView.swift */; };
@@ -304,8 +304,8 @@
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = GodsWord/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.39;
-				CURRENT_PROJECT_VERSION = 45;
+				MARKETING_VERSION = 1.2.40;
+				CURRENT_PROJECT_VERSION = 46;
 				SWIFT_OBJC_BRIDGING_HEADER = GodsWord/GodsWord-Bridging-Header.h;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lys.godsword;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -323,8 +323,8 @@
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = GodsWord/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.39;
-				CURRENT_PROJECT_VERSION = 45;
+				MARKETING_VERSION = 1.2.40;
+				CURRENT_PROJECT_VERSION = 46;
 				SWIFT_OBJC_BRIDGING_HEADER = GodsWord/GodsWord-Bridging-Header.h;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lys.godsword;
 				PRODUCT_NAME = "$(TARGET_NAME)";
