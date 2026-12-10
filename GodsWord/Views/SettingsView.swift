@@ -1,6 +1,7 @@
 // SettingsView.swift — reading preferences, Google Drive backup, about.
 
 import AVFoundation
+import CoreText
 import SwiftUI
 import SwordReader
 import UniformTypeIdentifiers
@@ -282,6 +283,12 @@ struct SettingsView: View {
                         .font(.callout).foregroundStyle(.secondary)
                     NavigationLink("Licenses and notices") {
                         LicenseNoticeView()
+                    }
+                }
+
+                Section("Diagnostic") {
+                    NavigationLink("Note mark font") {
+                        FontDiagView()
                     }
                 }
             }
@@ -1230,5 +1237,116 @@ struct VoicePickerView: View {
         let quality = voice.quality == .premium ? "Premium"
             : voice.quality == .enhanced ? "Enhanced" : "Standard"
         return gender.isEmpty ? quality : "\(gender) · \(quality)"
+    }
+}
+
+/// TEMPORARY diagnostic (branch diag/note-mark-font, never
+/// merges): asks CoreText which font it substitutes for
+/// the note mark ❐ alone and for ⚑❐ together, in lines
+/// built exactly as ReaderView builds them. The reading
+/// serif has neither glyph, so iOS borrows both — and the
+/// borrowed font for ❐ differs by neighbor, which is why
+/// the mark renders larger alone than after a flag. The
+/// fixed sizes here are the test's, not shipped UI.
+struct FontDiagView: View {
+    var body: some View {
+        List {
+            Section("Rendered (serif 28)") {
+                Text(verseLine(number: 1, flag: false, size: 28))
+                    .font(.system(size: 28, design: .serif))
+                Text(verseLine(number: 3, flag: true, size: 28))
+                    .font(.system(size: 28, design: .serif))
+            }
+            Section("Font runs — note mark alone") {
+                ForEach(runReport(number: 1, flag: false), id: \.self) {
+                    Text($0).font(.footnote.monospaced())
+                }
+            }
+            Section("Font runs — flag + note mark") {
+                ForEach(runReport(number: 3, flag: true), id: \.self) {
+                    Text($0).font(.footnote.monospaced())
+                }
+            }
+            Section("CTFontCreateForString (serif 20)") {
+                ForEach(["❐", "⚑", "⚑❐"], id: \.self) { s in
+                    Text("\(s) → \(substituteFontName(for: s))")
+                        .font(.footnote.monospaced())
+                }
+            }
+        }
+        .navigationTitle("Note mark font")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// One verse line built as ReaderView builds it:
+    /// raised number, optional bookmark flag, note mark,
+    /// separator space, text. The text run carries no
+    /// font of its own, as in the reader.
+    private func verseLine(number: Int, flag: Bool, size: CGFloat) -> AttributedString {
+        var num = AttributedString("\(number) ")
+        num.font = .system(size: size * 0.65, design: .serif)
+        num.foregroundColor = .secondary
+        num.baselineOffset = size * 0.25
+        var out = num
+        if flag {
+            var run = AttributedString("⚑")
+            run.font = .system(size: size, design: .serif)
+            run.underlineStyle = []
+            out += run
+        }
+        var note = AttributedString("❐")
+        note.font = .system(size: size, design: .serif)
+        note.foregroundColor = .blue
+        note.underlineStyle = []
+        note.link = URL(string: "note://verse/diag")
+        out += note
+        out += AttributedString(" ")
+        out += AttributedString("In the beginning God created")
+        return out
+    }
+
+    /// The line's glyph runs as CoreText lays them out,
+    /// each run's text and the font actually used.
+    private func runReport(number: Int, flag: Bool) -> [String] {
+        let ns = NSAttributedString(verseLine(number: number, flag: flag, size: 20))
+        // The reader's Text carries the serif as its
+        // environment font; runs without their own font
+        // (separator, text) take it. Mirror that here.
+        let mutable = NSMutableAttributedString(attributedString: ns)
+        let serif = UIFont(descriptor: serifDescriptor(size: 20), size: 20)
+        mutable.enumerateAttribute(.font, in: NSRange(location: 0, length: mutable.length)) { value, range, _ in
+            if value == nil {
+                mutable.addAttribute(.font, value: serif, range: range)
+            }
+        }
+        let line = CTLineCreateWithAttributedString(mutable)
+        let runs = CTLineGetGlyphRuns(line) as! [CTRun]
+        return runs.map { run in
+            let range = CTRunGetStringRange(run)
+            let text = (mutable.string as NSString)
+                .substring(with: NSRange(location: range.location, length: range.length))
+            let attrs = CTRunGetAttributes(run) as NSDictionary
+            return "\"\(text)\" → \(fontName(attrs[kCTFontAttributeName as String]))"
+        }
+    }
+
+    private func fontName(_ value: Any?) -> String {
+        if let ui = value as? UIFont { return ui.fontName }
+        if let ct = value as? CTFont { return CTFontCopyFullName(ct) as String }
+        return String(describing: value)
+    }
+
+    /// The font CoreText substitutes for a string in the
+    /// reading serif.
+    private func substituteFontName(for s: String) -> String {
+        let base = UIFont(descriptor: serifDescriptor(size: 20), size: 20) as CTFont
+        let sub = CTFontCreateForString(base, s as CFString,
+                                        CFRange(location: 0, length: s.utf16.count))
+        return CTFontCopyFullName(sub) as String
+    }
+
+    private func serifDescriptor(size: CGFloat) -> UIFontDescriptor {
+        let base = UIFont.systemFont(ofSize: size).fontDescriptor
+        return base.withDesign(.serif) ?? base
     }
 }
