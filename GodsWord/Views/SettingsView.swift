@@ -1257,6 +1257,27 @@ struct FontDiagView: View {
                 Text(verseLine(number: 3, flag: true, size: 28))
                     .font(.system(size: 28, design: .serif))
             }
+            Section("Space variants (serif 28)") {
+                variantRow("Adjacent (current)",
+                           verseLine(number: 3, flag: true, size: 28))
+                variantRow("Regular space U+0020",
+                           verseLine(number: 3, flag: true, size: 28,
+                                     separator: " "))
+                variantRow("Thin space U+2009",
+                           verseLine(number: 3, flag: true, size: 28,
+                                     separator: "\u{2009}"))
+                variantRow("Hair space U+200A",
+                           verseLine(number: 3, flag: true, size: 28,
+                                     separator: "\u{200A}"))
+                variantRow("Zero-width space U+200B",
+                           verseLine(number: 3, flag: true, size: 28,
+                                     separator: "\u{200B}"))
+                variantRow("Pinned fonts (Menlo + Zapf Dingbats)",
+                           verseLine(number: 3, flag: true, size: 28,
+                                     pinned: true))
+                variantRow("Note mark alone (reference)",
+                           verseLine(number: 1, flag: false, size: 28))
+            }
             Section("Font runs — note mark alone") {
                 ForEach(runReport(number: 1, flag: false), id: \.self) {
                     Text($0).font(.footnote.monospaced())
@@ -1278,11 +1299,25 @@ struct FontDiagView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func variantRow(_ label: String, _ line: AttributedString) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(line)
+                .font(.system(size: 28, design: .serif))
+        }
+    }
+
     /// One verse line built as ReaderView builds it:
     /// raised number, optional bookmark flag, note mark,
     /// separator space, text. The text run carries no
-    /// font of its own, as in the reader.
-    private func verseLine(number: Int, flag: Bool, size: CGFloat) -> AttributedString {
+    /// font of its own, as in the reader. The separator
+    /// and pinned variants test the two candidate fixes
+    /// for the note mark shrinking after a flag.
+    private func verseLine(number: Int, flag: Bool, size: CGFloat,
+                           separator: String = "",
+                           pinned: Bool = false) -> AttributedString {
         var num = AttributedString("\(number) ")
         num.font = .system(size: size * 0.65, design: .serif)
         num.foregroundColor = .secondary
@@ -1290,12 +1325,17 @@ struct FontDiagView: View {
         var out = num
         if flag {
             var run = AttributedString("⚑")
-            run.font = .system(size: size, design: .serif)
+            run.font = pinned
+                ? .custom("Menlo-Regular", size: size)
+                : .system(size: size, design: .serif)
             run.underlineStyle = []
             out += run
+            out += AttributedString(separator)
         }
         var note = AttributedString("❐")
-        note.font = .system(size: size, design: .serif)
+        note.font = pinned
+            ? .custom("ZapfDingbatsITC", size: size)
+            : .system(size: size, design: .serif)
         note.foregroundColor = .blue
         note.underlineStyle = []
         note.link = URL(string: "note://verse/diag")
