@@ -1331,8 +1331,12 @@ struct FontDiagView: View {
     }
 
     private func fontName(_ value: Any?) -> String {
-        if let ui = value as? UIFont { return ui.fontName }
-        if let ct = value as? CTFont { return CTFontCopyFullName(ct) as String }
+        guard let value else { return "nil" }
+        // UIFont and CTFont are toll-free bridged, so one
+        // type-ID check covers whichever the attribute holds.
+        if CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID() {
+            return CTFontCopyFullName(value as! CTFont) as String
+        }
         return String(describing: value)
     }
 
