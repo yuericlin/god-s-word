@@ -504,20 +504,23 @@ public enum HighlightsTabLogic {
     }
 }
 
-/// The auxiliary panel's swipe-down-to-collapse decision
+/// The auxiliary panel's swipe-to-collapse decision
 /// (REQ-AP-18). The panel's tab contents scroll, so a plain
-/// downward drag must not collapse it: the gesture has to be a
-/// committed swipe — at least `minimumTranslation` points of
-/// downward travel and a predicted end well past the actual
-/// travel, which is what sets a flick apart from a scroll drag
-/// that merely ends while moving downward. And the swipe has to
-/// START in the panel's header — at or above the bottom of the
-/// tab bar (`startY <= headerBottom`, both measured from the
-/// panel's top edge): a swipe that starts in a tab's content
-/// belongs to that content's scrolling, however committed it is.
+/// drag must not collapse it: the gesture has to be a
+/// committed swipe toward the panel's exit edge — down when
+/// the panel sits below the reader, right when it sits
+/// beside it (REQ-IP-3) — at least `minimumTranslation`
+/// points of travel along that axis and a predicted end well
+/// past the actual travel, which is what sets a flick apart
+/// from a scroll drag that merely ends while moving that
+/// way. And the swipe has to START in the panel's header —
+/// at or above the bottom of the tab bar (`start <=
+/// headerLimit`, both measured from the panel's top edge):
+/// a swipe that starts in a tab's content belongs to that
+/// content's scrolling, however committed it is.
 public enum PanelCollapseGesture {
-    /// Downward travel (points) a swipe needs before it can
-    /// collapse the panel.
+    /// Travel (points) along the collapse axis a swipe needs
+    /// before it can collapse the panel.
     public static let minimumTranslation: CGFloat = 50
     /// Predicted end translation (points) a swipe needs; a flick's
     /// predicted end runs far ahead of its actual travel.
@@ -525,9 +528,9 @@ public enum PanelCollapseGesture {
 
     public static func shouldCollapse(translation: CGFloat,
                                       predictedEnd: CGFloat,
-                                      startY: CGFloat,
-                                      headerBottom: CGFloat) -> Bool {
-        startY <= headerBottom
+                                      start: CGFloat,
+                                      headerLimit: CGFloat) -> Bool {
+        start <= headerLimit
             && translation >= minimumTranslation
             && predictedEnd >= minimumPredictedEnd
     }
