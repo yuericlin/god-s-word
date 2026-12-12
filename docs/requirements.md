@@ -119,7 +119,13 @@ Multiple (KJV Gen 1:1-2):
   one per note anchored at the verse (a verse can carry several,
   one per scope, REQ-NT-22), narrowest scope first
   (`NoteFlagLogic`). The Notes tab's note rows carry the same
-  square before their title line. (A yellow background on the number carried this
+  square before their title line. When bookmark flags precede
+  the squares, a regular space separates the two groups:
+  adjacent, SwiftUI's font fallback shrinks the square — it
+  is not in the reading serif and borrows the larger Zapf
+  Dingbats glyph only when separated from a flag
+  (device-diagnosed Dec 11, 2026).
+  (A yellow background on the number carried this
   hint until Nov 24, 2026; a sticky-note icon beside the number was
   tried on Nov 7, 2026 and reverted the same day. The mark was a
   flag (⚑, U+2691) until Dec 9, 2026, when the flag moved to the

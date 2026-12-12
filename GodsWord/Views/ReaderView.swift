@@ -807,8 +807,7 @@ struct ReaderView: View {
 
     private func attributedVerse(number: Int, text: String) -> AttributedString {
         var out = attributedVerseNumber(number)
-        out += attributedBookmarkFlags(for: number)
-        out += attributedNoteFlags(for: number)
+        out += attributedMarks(for: number)
         out += AttributedString(" ")
         out += AttributedString(text)
         // Invisible verse:// link makes the verse tappable for selection
@@ -921,8 +920,7 @@ struct ReaderView: View {
     /// their spacing); numbers render small and raised.
     private func attributedVerseTokens(number: Int, tokens: [WordToken]) -> AttributedString {
         var out = attributedVerseNumber(number)
-        out += attributedBookmarkFlags(for: number)
-        out += attributedNoteFlags(for: number)
+        out += attributedMarks(for: number)
         out += AttributedString(" ")
         // Character ranges of the Jesus-speech tokens, for the
         // blue-gray highlight background (REQ-HL-2): the Strong's
@@ -1046,6 +1044,23 @@ struct ReaderView: View {
         return num
     }
 
+    /// The marks after a verse number: bookmark flags
+    /// (REQ-BM-17), then note marks (REQ-NT-5), with a
+    /// regular space between the groups when both are
+    /// present — adjacent, SwiftUI's font fallback shrinks
+    /// the ❐, which is not in the reading serif and borrows
+    /// the larger Zapf Dingbats square only when separated
+    /// from a flag (device-diagnosed Dec 11, 2026).
+    private func attributedMarks(for verse: Int) -> AttributedString {
+        var out = attributedBookmarkFlags(for: verse)
+        let notes = attributedNoteFlags(for: verse)
+        if !out.characters.isEmpty && !notes.characters.isEmpty {
+            out += AttributedString(" ")
+        }
+        out += notes
+        return out
+    }
+
     /// The bookmark flags after a verse number (REQ-BM-17):
     /// one ⚑ per bookmark pointing at the verse, each in its
     /// bookmark's color — a chapter-level bookmark's flag
@@ -1114,12 +1129,15 @@ struct ReaderView: View {
     }
 
     /// Characters before a verse's text: the number run
-    /// ("\(verse) "), its bookmark flags, its note marks, and
-    /// one separator space. The span-based painters (red
-    /// letters, highlights) skip exactly this prefix.
+    /// ("\(verse) "), its bookmark flags, a separating space
+    /// when both mark groups are present (REQ-NT-5), its note
+    /// marks, and one separator space. The span-based painters
+    /// (red letters, highlights) skip exactly this prefix.
     private func versePrefixLength(_ verse: Int) -> Int {
-        "\(verse) ".count + bookmarkFlags(for: verse).count
-            + noteFlags(for: verse).count + 1
+        let flags = bookmarkFlags(for: verse).count
+        let notes = noteFlags(for: verse).count
+        return "\(verse) ".count + flags + notes
+            + (flags > 0 && notes > 0 ? 1 : 0) + 1
     }
 
     /// Whether a verse-level note's scope covers this verse
