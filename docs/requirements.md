@@ -1728,13 +1728,24 @@ Multiple (KJV Gen 1:1-2):
   breaks into elements: words in letter-built scripts,
   and, in scripts without word units (Chinese,
   Japanese, Korean, Thai...), runs of single
-  characters — the naive segmentation for such
-  scripts. A verse matches fuzzily when every element
-  matches somewhere in it: a word as a whole or
-  partial (substring) word match, in any position —
-  the words need not be adjacent or in order — and a
-  character run by coverage, at least one of its
-  characters present. A query word that appears nowhere in
+  characters. A run in a script without spaces (Han,
+  kana, Thai) is also segmented into words by the
+  system's NLTokenizer — words of two or more
+  characters, single-character particles dropped — and
+  carries those words as a segmented run. A verse
+  matches fuzzily when every element matches somewhere
+  in it: a word as a whole or partial (substring) word
+  match, in any position — the words need not be
+  adjacent or in order — a character run by coverage,
+  at least one of its characters present, and a
+  segmented run by either likeness below. Candidate
+  verses for a character run are fetched by its
+  three-character windows on the trigram table and by
+  a bounded scan for its two-character substrings, so
+  a short run with one inserted or substituted middle
+  character — no three-character window in common with
+  its verse — is still fetched; candidates are ordered
+  by matched-substring count before the scoring cap. A query word that appears nowhere in
   the version is replaced by the closest word in the
   index's spellfix vocabulary when that word's likeness
   is at least 75%, and the replacement is shown with
@@ -1751,9 +1762,16 @@ Multiple (KJV Gen 1:1-2):
   (Ratcliff-Obershelp) likeness to the verse's
   best-matching window of the run's length — the
   share of the run's characters matched as in-order
-  blocks — averaged over the query's elements, with a
-  corrected word's
-  likeness multiplied in. Results present in two
+  blocks. A segmented run scores the higher of that
+  Gestalt likeness and its words' average likeness —
+  a word present anywhere in the verse scores 100%,
+  an absent word its own Gestalt likeness — so
+  segmentation only adds: words matched out of order
+  or across an inserted particle score in full, and a
+  substituted character poisoning its word cannot
+  drag the element below the Gestalt score. Element
+  scores are averaged over the query's elements, with
+  a corrected word's likeness multiplied in. Results present in two
   sections: exact matches first, grouped by book in
   Bible order (REQ-SE-4); then fuzzy matches in their
   own section, in score order, each row showing its

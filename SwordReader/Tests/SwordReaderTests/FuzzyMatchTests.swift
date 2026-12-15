@@ -192,6 +192,48 @@ final class FuzzyMatchTests: XCTestCase {
         XCTAssertEqual(score ?? 0, 0.9, accuracy: 0.001)
     }
 
+    // REQ-SE-3: a segmented run scores by the higher of
+    // its Gestalt likeness and its words' average
+    // likeness — segmentation adds, never gates.
+    func testSegmentedRunScoring() {
+        let deut = "是耶和华你神所眷顾的；从岁首到年终，"
+            + "耶和华你神的眼目时常看顾那地。"
+        // Both words present across the inserted 到:
+        // 1.0, where the run's Gestalt likeness is 3/4.
+        let inserted = FuzzyMatch.score(
+            elements: [.segmentedRun(run: "岁首年终",
+                                     words: ["岁首", "年终"])],
+            verseText: deut)
+        XCTAssertEqual(inserted ?? 0, 1.0, accuracy: 0.001)
+        // Words in the other order still match in full.
+        let reordered = FuzzyMatch.score(
+            elements: [.segmentedRun(run: "年终岁首",
+                                     words: ["年终", "岁首"])],
+            verseText: deut)
+        XCTAssertEqual(reordered ?? 0, 1.0, accuracy: 0.001)
+        // A substituted character poisons its word
+        // （真实 against 实在： word average 0.75), so the
+        // run's Gestalt likeness (0.8) carries it.
+        let substituted = FuzzyMatch.score(
+            elements: [.segmentedRun(run: "真实的果效",
+                                     words: ["真实", "果效"])],
+            verseText: "恶人经营，得虚浮的工价；撒义种的，得实在的果效。")
+        XCTAssertEqual(substituted ?? 0, 0.8, accuracy: 0.001)
+        // A word sharing no character with the verse
+        // fails the word average; the Gestalt likeness
+        // (the block 岁首， 2 of 4) still scores.
+        let absentWord = FuzzyMatch.score(
+            elements: [.segmentedRun(run: "岁首年终",
+                                     words: ["岁首", "年终"])],
+            verseText: "岁首之时，万物更新")
+        XCTAssertEqual(absentWord ?? 0, 0.5, accuracy: 0.001)
+        // Neither likeness matches: no match.
+        XCTAssertNil(FuzzyMatch.score(
+            elements: [.segmentedRun(run: "岁首年终",
+                                     words: ["岁首", "年终"])],
+            verseText: "天地之间，万物生长"))
+    }
+
     func testReversePartialCounts() {
         // The verse's word inside the query word:
         // "kingdoms" against "kingdom" (7/8).

@@ -32,6 +32,7 @@
 // treated as not built.
 
 import Foundation
+import NaturalLanguage
 import SQLite3
 import SwordReader
 
@@ -293,27 +294,34 @@ final class SearchIndexService {
     /// The fuzzy tier (REQ-SE-3): verses where every query
     /// element matches somewhere in the verse — a word as
     /// a partial (substring) match, a character run by
-    /// Gestalt likeness — scored by `FuzzyMatch`. Candidate
-    /// generation is one FTS query, index-only, never a
-    /// corpus scan: the query's words of three or more
-    /// characters as quoted (substring) phrases, ANDed,
-    /// and each character run of three or more characters
-    /// as an OR of its three-character windows (a verse
-    /// sharing no window with a run is not fetched, even
-    /// if the run's characters all appear scattered).
-    /// Scoring runs over at most `candidateLimit` fetched
-    /// verses. A driving word the version does not contain
-    /// at all is corrected against the spellfix vocabulary
-    /// first; a word with no correction at likeness 0.75
-    /// or better ends the tier (the word genuinely is not
-    /// in this version). Verses already in the exact
-    /// results are not repeated, and only scores at or
-    /// above `FuzzyMatch.floor` are kept.
+    /// Gestalt likeness, a segmented run by the higher of
+    /// that and its words' average likeness — scored by
+    /// `FuzzyMatch`. Candidate generation is an FTS query
+    /// — the query's words of three or more characters as
+    /// quoted (substring) phrases, ANDed, and each
+    /// character run of three or more characters as an OR
+    /// of its three-character windows — plus, for
+    /// character runs, a bounded scan by the run's
+    /// two-character substrings: a verse sharing no
+    /// three-character window with a short run (one
+    /// inserted or substituted middle character breaks
+    /// every window) is still fetched by a shared
+    /// two-character substring. The union is ordered by
+    /// matched-substring count and scoring runs over at
+    /// most `candidateLimit` verses. A driving word the
+    /// version does not contain at all is corrected
+    /// against the spellfix vocabulary first; a word with
+    /// no correction at likeness 0.75 or better ends the
+    /// tier (the word genuinely is not in this version).
+    /// Verses already in the exact results are not
+    /// repeated, and only scores at or above
+    /// `FuzzyMatch.floor` are kept.
     private func fuzzyHits(
         _ db: SearchDatabase, phrase: String, testament: Int?,
         book: Int?, exact: [BibleSearch.Hit]
     ) -> (hits: [BibleSearch.ScoredHit], corrections: [String: String]) {
-        let elements = FuzzyMatch.elements(in: phrase)
+        let elements = segmentedElements(
+            FuzzyMatch.elements(in: phrase))
         var drivingWords: [String] = []
         var drivingRuns: [String] = []
         for element in elements {
@@ -322,8 +330,8 @@ final class SearchIndexService {
                 if !drivingWords.contains(word) {
                     drivingWords.append(word)
                 }
-            case .charRun(let run) where run.count >= 3:
-                if !drivingRuns.contains(run) {
+            case .charRun(let run), .segmentedRun(let run, _):
+                if run.count >= 3, !drivingRuns.contains(run) {
                     drivingRuns.append(run)
                 }
             default: break
@@ -354,6 +362,22 @@ final class SearchIndexService {
             corrections[word] = fix
         }
 
+        // The candidate pool, deduplicated by verse: the
+        // FTS query's verses, plus the two-character
+        // substring scan's when a character run drives.
+        var pool: [String: (hit: BibleSearch.Hit, text: String)] = [:]
+        func collect(_ stmt: OpaquePointer?) {
+            while db.step(stmt) {
+                let hit = BibleSearch.Hit(
+                    overall: db.columnInt(stmt, 0),
+                    chapter: db.columnInt(stmt, 1),
+                    verse: db.columnInt(stmt, 2))
+                guard let text = db.columnText(stmt, 3) else { continue }
+                pool["\(hit.overall):\(hit.chapter):\(hit.verse)"]
+                    = (hit, text)
+            }
+        }
+
         var sql = """
             SELECT v.overall, v.chapter, v.verse, v.text FROM verses v
             JOIN verses_fts f ON f.rowid = v.rowid
@@ -367,7 +391,6 @@ final class SearchIndexService {
         sql += " ORDER BY v.overall, v.chapter, v.verse"
             + " LIMIT \(Self.candidateLimit)"
         guard let stmt = db.prepare(sql) else { return ([], [:]) }
-        defer { db.finalize(stmt) }
         var terms = drivingWords.map {
             quoted(corrections[$0]?.word ?? $0)
         }
@@ -381,20 +404,84 @@ final class SearchIndexService {
             terms.append("(" + windows.joined(separator: " OR ") + ")")
         }
         db.bindText(stmt, 1, terms.joined(separator: " AND "))
+        collect(stmt)
+        db.finalize(stmt)
+
+        // The two-character substring scan: every
+        // two-character window of the driving runs, ORed,
+        // ordered by how many of them the verse contains
+        // so common substrings cannot flood the cap with
+        // verses matching only one.
+        var bigrams: [String] = []
+        for run in drivingRuns {
+            let characters = Array(run)
+            for index in 0 ... characters.count - 2 {
+                let bigram = String(characters[index ... index + 1])
+                if !bigrams.contains(bigram) {
+                    bigrams.append(bigram)
+                }
+            }
+        }
+        if !bigrams.isEmpty {
+            let like = bigrams.map { _ in "text LIKE ?" }
+            var scanSQL = "SELECT overall, chapter, verse, text"
+                + " FROM verses WHERE ("
+                + like.joined(separator: " OR ") + ")"
+            if let book { scanSQL += " AND overall = \(book)" }
+            if let testament {
+                scanSQL += testament == 1 ? " AND overall < 39"
+                    : " AND overall >= 39"
+            }
+            scanSQL += " ORDER BY "
+                + bigrams.map { _ in "(text LIKE ?)" }
+                    .joined(separator: " + ")
+                + " DESC, overall, chapter, verse"
+                + " LIMIT \(Self.candidateLimit)"
+            if let scan = db.prepare(scanSQL) {
+                for (offset, bigram) in (bigrams + bigrams).enumerated() {
+                    db.bindText(scan, Int32(offset + 1), "%\(bigram)%")
+                }
+                collect(scan)
+                db.finalize(scan)
+            }
+        }
+
+        // Order the pool for the cap: by matched
+        // two-character substrings when a run drives (the
+        // scan's own order, extended to the FTS verses),
+        // else Bible order.
+        var candidates = Array(pool.values)
+        if bigrams.isEmpty {
+            candidates.sort {
+                ($0.hit.overall, $0.hit.chapter, $0.hit.verse)
+                    < ($1.hit.overall, $1.hit.chapter, $1.hit.verse)
+            }
+        } else {
+            let matched = candidates.map { candidate in
+                bigrams.filter { candidate.text.contains($0) }.count
+            }
+            candidates = zip(matched, candidates)
+                .sorted {
+                    if $0.0 != $1.0 { return $0.0 > $1.0 }
+                    return ($0.1.hit.overall, $0.1.hit.chapter,
+                            $0.1.hit.verse)
+                        < ($1.1.hit.overall, $1.1.hit.chapter,
+                           $1.1.hit.verse)
+                }
+                .map { $0.1 }
+        }
+        candidates = Array(candidates.prefix(Self.candidateLimit))
+
         let exactKeys = Set(exact.map {
             "\($0.overall):\($0.chapter):\($0.verse)"
         })
         var scored: [BibleSearch.ScoredHit] = []
-        while db.step(stmt) {
-            let hit = BibleSearch.Hit(
-                overall: db.columnInt(stmt, 0),
-                chapter: db.columnInt(stmt, 1),
-                verse: db.columnInt(stmt, 2))
+        for candidate in candidates {
+            let hit = candidate.hit
             if exactKeys.contains(
                 "\(hit.overall):\(hit.chapter):\(hit.verse)") { continue }
-            guard let text = db.columnText(stmt, 3),
-                  let score = FuzzyMatch.score(
-                    elements: elements, verseText: text,
+            guard let score = FuzzyMatch.score(
+                    elements: elements, verseText: candidate.text,
                     corrections: corrections),
                   score >= FuzzyMatch.floor - 1e-9
             else { continue }
@@ -411,6 +498,61 @@ final class SearchIndexService {
             return $0.hit.verse < $1.hit.verse
         }
         return (scored, corrections.mapValues { $0.word })
+    }
+
+    /// Character runs the system's segmenter can cut into
+    /// words become segmented runs (REQ-SE-3); the rest
+    /// stay plain character runs.
+    private func segmentedElements(
+        _ elements: [FuzzyMatch.FuzzyElement]
+    ) -> [FuzzyMatch.FuzzyElement] {
+        elements.map { element in
+            guard case .charRun(let run) = element,
+                  let words = segmentedWords(in: run),
+                  !words.isEmpty
+            else { return element }
+            return .segmentedRun(run: run, words: words)
+        }
+    }
+
+    /// The words of a character run in a script without
+    /// spaces — Han, kana, Thai — by the system's
+    /// NLTokenizer, keeping words of two or more
+    /// characters: single-character particles match
+    /// anywhere and would only dilute the score. Nil
+    /// for scripts the segmenter is not asked about.
+    private func segmentedWords(in run: String) -> [String]? {
+        let language: NLLanguage
+        if run.unicodeScalars.contains(where: {
+            (0x3040...0x30FF).contains($0.value)
+        }) {
+            language = .japanese
+        } else if run.unicodeScalars.contains(where: {
+            (0x4E00...0x9FFF).contains($0.value)
+                || (0x3400...0x4DBF).contains($0.value)
+        }) {
+            language = .simplifiedChinese
+        } else if run.unicodeScalars.contains(where: {
+            (0x0E00...0x0E7F).contains($0.value)
+        }) {
+            language = .thai
+        } else {
+            return nil
+        }
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.setLanguage(language)
+        tokenizer.string = run
+        var words: [String] = []
+        tokenizer.enumerateTokens(
+            in: run.startIndex ..< run.endIndex
+        ) { range, _ in
+            let word = String(run[range])
+            if word.count >= 2, word.allSatisfy({ $0.isLetter }) {
+                words.append(word)
+            }
+            return true
+        }
+        return words
     }
 
     /// A string as an FTS5 quoted phrase (inner quotes
