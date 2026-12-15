@@ -24,6 +24,14 @@
 // connection below). Indexes written before the
 // vocabulary table existed are treated as not built.
 //
+// The index also carries a words table — every
+// (word, verse) pair NLTokenizer segments out of the
+// verses in scripts without spaces (Han, kana, Thai) —
+// which the fuzzy tier's candidate fetching reads
+// alongside the trigram table and the two-character
+// scan (REQ-SE-3). Indexes written before it existed
+// are treated as not built, like the others.
+//
 // For a version that supports Strong's, the index also
 // carries a strongs table — every (Strong's key, verse)
 // pair from the version's word tokens — which the
@@ -205,7 +213,12 @@ final class SearchIndexService {
                 "SELECT name FROM sqlite_master WHERE name = 'strongs'")
         else { return false }
         defer { db.finalize(strongs) }
-        return db.step(strongs)
+        guard db.step(strongs),
+              let words = db.prepare(
+                "SELECT name FROM sqlite_master WHERE name = 'words'")
+        else { return false }
+        defer { db.finalize(words) }
+        return db.step(words)
     }
 
     /// The verses of the version whose Strong's tokens
@@ -306,8 +319,11 @@ final class SearchIndexService {
     /// three-character window with a short run (one
     /// inserted or substituted middle character breaks
     /// every window) is still fetched by a shared
-    /// two-character substring. The union is ordered by
-    /// matched-substring count and scoring runs over at
+    /// two-character substring — and by the index's
+    /// word postings, the verses NLTokenizer segmented
+    /// the query's words out of at build time. The union
+    /// is ordered by matched words, then matched
+    /// substrings, and scoring runs over at
     /// most `candidateLimit` verses. A driving word the
     /// version does not contain at all is corrected
     /// against the spellfix vocabulary first; a word with
@@ -324,15 +340,23 @@ final class SearchIndexService {
             FuzzyMatch.elements(in: phrase))
         var drivingWords: [String] = []
         var drivingRuns: [String] = []
+        var segmentedWords: [String] = []
         for element in elements {
             switch element {
             case .word(let word) where word.count >= 3:
                 if !drivingWords.contains(word) {
                     drivingWords.append(word)
                 }
-            case .charRun(let run), .segmentedRun(let run, _):
+            case .charRun(let run):
                 if run.count >= 3, !drivingRuns.contains(run) {
                     drivingRuns.append(run)
+                }
+            case .segmentedRun(let run, let words):
+                if run.count >= 3, !drivingRuns.contains(run) {
+                    drivingRuns.append(run)
+                }
+                for word in words where !segmentedWords.contains(word) {
+                    segmentedWords.append(word)
                 }
             default: break
             }
@@ -446,10 +470,37 @@ final class SearchIndexService {
             }
         }
 
-        // Order the pool for the cap: by matched
-        // two-character substrings when a run drives (the
-        // scan's own order, extended to the FTS verses),
-        // else Bible order.
+        // The word postings: verses the index segmented
+        // the query's words out of. A stricter fetch than
+        // the substring scan for longer words; the scan
+        // stays in the union for verses whose build-time
+        // cuts disagree with the query's.
+        if !segmentedWords.isEmpty {
+            let placeholders = segmentedWords.map { _ in "?" }
+                .joined(separator: ", ")
+            var wordSQL = "SELECT v.overall, v.chapter, v.verse, v.text"
+                + " FROM words w JOIN verses v"
+                + " ON v.overall = w.overall"
+                + " AND v.chapter = w.chapter AND v.verse = w.verse"
+                + " WHERE w.word IN (" + placeholders + ")"
+            if let book { wordSQL += " AND v.overall = \(book)" }
+            if let testament {
+                wordSQL += testament == 1 ? " AND v.overall < 39"
+                    : " AND v.overall >= 39"
+            }
+            wordSQL += " LIMIT \(Self.candidateLimit)"
+            if let stmt = db.prepare(wordSQL) {
+                for (offset, word) in segmentedWords.enumerated() {
+                    db.bindText(stmt, Int32(offset + 1), word)
+                }
+                collect(stmt)
+                db.finalize(stmt)
+            }
+        }
+
+        // Order the pool for the cap: by matched segmented
+        // words, then matched two-character substrings,
+        // when a run drives; else Bible order.
         var candidates = Array(pool.values)
         if bigrams.isEmpty {
             candidates.sort {
@@ -458,11 +509,17 @@ final class SearchIndexService {
             }
         } else {
             let matched = candidates.map { candidate in
-                bigrams.filter { candidate.text.contains($0) }.count
+                (segmentedWords.filter {
+                    candidate.text.contains($0)
+                }.count,
+                 bigrams.filter {
+                    candidate.text.contains($0)
+                }.count)
             }
             candidates = zip(matched, candidates)
                 .sorted {
-                    if $0.0 != $1.0 { return $0.0 > $1.0 }
+                    if $0.0.0 != $1.0.0 { return $0.0.0 > $1.0.0 }
+                    if $0.0.1 != $1.0.1 { return $0.0.1 > $1.0.1 }
                     return ($0.1.hit.overall, $0.1.hit.chapter,
                             $0.1.hit.verse)
                         < ($1.1.hit.overall, $1.1.hit.chapter,
@@ -508,20 +565,22 @@ final class SearchIndexService {
     ) -> [FuzzyMatch.FuzzyElement] {
         elements.map { element in
             guard case .charRun(let run) = element,
-                  let words = segmentedWords(in: run),
+                  let words = Self.segmentedWords(in: run),
                   !words.isEmpty
             else { return element }
             return .segmentedRun(run: run, words: words)
         }
     }
 
-    /// The words of a character run in a script without
-    /// spaces — Han, kana, Thai — by the system's
-    /// NLTokenizer, keeping words of two or more
-    /// characters: single-character particles match
-    /// anywhere and would only dilute the score. Nil
-    /// for scripts the segmenter is not asked about.
-    private func segmentedWords(in run: String) -> [String]? {
+    /// The words of a text in a script without spaces —
+    /// Han, kana, Thai — by the system's NLTokenizer,
+    /// keeping words of two or more characters:
+    /// single-character particles match anywhere and
+    /// would only dilute the score. Nil for scripts
+    /// the segmenter is not asked about. Used on the
+    /// query's character runs and, at index build, on
+    /// every verse.
+    private static func segmentedWords(in run: String) -> [String]? {
         let language: NLLanguage
         if run.unicodeScalars.contains(where: {
             (0x3040...0x30FF).contains($0.value)
@@ -832,6 +891,36 @@ final class SearchIndexService {
                 db.bindInt(stmt, 3, row.chapter)
                 db.bindInt(stmt, 4, row.verse)
                 if !db.run(stmt) { ok = false; break }
+            }
+            db.finalize(stmt)
+        } else { ok = false }
+        ok = ok && db.exec("""
+            CREATE TABLE words (word TEXT, overall INTEGER,
+                                chapter INTEGER, verse INTEGER)
+            """)
+        ok = ok && db.exec(
+            "CREATE INDEX words_word ON words (word)")
+        if ok, let stmt = db.prepare("""
+            INSERT INTO words (word, overall, chapter, verse)
+            VALUES (?, ?, ?, ?)
+            """)
+        {
+            // One row per (word, verse): the words
+            // NLTokenizer segments out of each verse in a
+            // script without spaces, deduplicated so a
+            // verse counts once per word.
+            for entry in entries {
+                guard let words = segmentedWords(in: entry.text)
+                else { continue }
+                for word in Set(words) {
+                    db.reset(stmt)
+                    db.bindText(stmt, 1, word)
+                    db.bindInt(stmt, 2, entry.overall)
+                    db.bindInt(stmt, 3, entry.chapter)
+                    db.bindInt(stmt, 4, entry.verse)
+                    if !db.run(stmt) { ok = false; break }
+                }
+                if !ok { break }
             }
             db.finalize(stmt)
         } else { ok = false }
