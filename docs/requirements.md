@@ -1767,14 +1767,19 @@ Multiple (KJV Gen 1:1-2):
   best-matching window of the run's length — the
   share of the run's characters matched as in-order
   blocks. A segmented run scores the higher of that
-  Gestalt likeness and its words' length-weighted
+  Gestalt likeness, its words' length-weighted
   likeness — the share of the run's characters the
   verse accounts for: a word present anywhere in the
   verse accounts for all its characters, an absent
   word for its Gestalt likeness times its length,
   and a word sharing no character with the verse for
   none of them （律法下做律法 against 1 Cor 9:20,
-  which reads 作， accounts for five of six) — so
+  which reads 作， accounts for five of six) — and
+  its longest-common-subsequence likeness, the share
+  of the run's characters appearing in the verse in
+  order, which needs no segmentation and so a coarse
+  cut cannot hide a match, while characters in the
+  wrong order do not score in full — so
   segmentation only adds: words matched out of order
   or across an inserted particle score in full, and a
   substituted character poisoning its word cannot

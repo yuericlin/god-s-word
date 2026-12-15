@@ -270,6 +270,31 @@ final class FuzzyMatchTests: XCTestCase {
         XCTAssertEqual(score ?? 0, 5.0 / 6.0, accuracy: 0.001)
     }
 
+    // REQ-SE-3: the subsequence likeness needs no
+    // segmentation — a coarse cut of 律法下做律法 into
+    // one word still scores 1 Cor 9:20 at five of six
+    // characters in order — while characters present
+    // in the wrong order do not score in full.
+    func testSegmentedSubsequenceLikeness() {
+        let cor = "向犹太人，我就作犹太人，为要得犹太人；"
+            + "向律法以下的人，我虽不在律法以下，"
+            + "还是作律法以下的人，为要得律法以下的人。"
+        let coarse = FuzzyMatch.score(
+            elements: [.segmentedRun(
+                run: "律法下做律法", words: ["律法下做律法"])],
+            verseText: cor)
+        XCTAssertEqual(coarse ?? 0, 5.0 / 6.0, accuracy: 0.001)
+        // 神/爱/万/人 all present but in reverse order:
+        // no false 100% — the subsequence is one
+        // character, and no other likeness reaches the
+        // display floor either.
+        let scattered = FuzzyMatch.score(
+            elements: [.segmentedRun(
+                run: "神爱万人", words: ["神爱万人"])],
+            verseText: "人人都说万物有灵，爱神的人有福了")
+        XCTAssertLessThan(scattered ?? 0, 0.75)
+    }
+
     // REQ-SE-3: the BM25 second-order correction is
     // bounded and never demotes — it raises a score
     // toward 1 by at most alpha of the remaining

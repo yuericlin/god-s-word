@@ -183,8 +183,9 @@ public enum FuzzyMatch {
     }
 
     /// One segmented run's likeness in a verse: the
-    /// higher of the run's Gestalt likeness and its
-    /// words' length-weighted likeness — the share of
+    /// highest of the run's Gestalt likeness, its
+    /// words' length-weighted likeness, and its
+    /// longest-common-subsequence likeness — the share of
     /// the run's characters the verse accounts for. A
     /// word present anywhere in the verse accounts for
     /// all its characters, an absent word for its own
@@ -192,13 +193,19 @@ public enum FuzzyMatch {
     /// sharing no character with the verse for none of
     /// them: 律法下做律法 against 1 Cor 9:20 （作， not
     /// 做） accounts for five of its six characters.
-    /// Segmentation only ever adds: words matched out
-    /// of order or across an inserted particle score
-    /// where the run's contiguity-leaning Gestalt
-    /// likeness cannot, and a substituted character
-    /// poisoning its word cannot drag the element
-    /// below the Gestalt score. Nil when neither
-    /// likeness matches at all.
+    /// The subsequence likeness — how many of the
+    /// run's characters appear in the verse in order,
+    /// over the run's length — needs no segmentation
+    /// at all, so a coarse cut cannot hide a match the
+    /// characters themselves make; order still counts,
+    /// so scattered characters in the wrong order do
+    /// not score in full. Segmentation only ever
+    /// adds: words matched out of order or across an
+    /// inserted particle score where the run's
+    /// contiguity-leaning Gestalt likeness cannot, and
+    /// a substituted character poisoning its word
+    /// cannot drag the element below the Gestalt
+    /// score. Nil when no likeness matches at all.
     private static func segmentedRunScore(
         _ run: String, words: [String], in loweredVerse: String
     ) -> Double? {
@@ -214,8 +221,33 @@ public enum FuzzyMatch {
             }
         }
         let weighted = accounted / Double(run.count)
-        let best = max(gestalt ?? 0, weighted)
+        let subsequence = Double(longestCommonSubsequence(
+            Array(run), Array(loweredVerse)))
+            / Double(run.count)
+        let best = max(gestalt ?? 0, weighted, subsequence)
         return best > 0 ? best : nil
+    }
+
+    /// The longest common subsequence length of two
+    /// character arrays — the most characters of `a`
+    /// that appear in `b` in order, gaps allowed.
+    /// Classic dynamic programming; runs are
+    /// query-length, so this is cheap against a verse.
+    private static func longestCommonSubsequence(
+        _ a: [Character], _ b: [Character]
+    ) -> Int {
+        guard !a.isEmpty, !b.isEmpty else { return 0 }
+        var previous = [Int](repeating: 0, count: b.count + 1)
+        var current = [Int](repeating: 0, count: b.count + 1)
+        for i in 1 ... a.count {
+            for j in 1 ... b.count {
+                current[j] = a[i - 1] == b[j - 1]
+                    ? previous[j - 1] + 1
+                    : max(previous[j], current[j - 1])
+            }
+            swap(&previous, &current)
+        }
+        return previous[b.count]
     }
 
     /// The second-order correction's bound (REQ-SE-3):
