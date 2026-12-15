@@ -3,11 +3,15 @@
 // core for search's fuzzy tier. A query breaks into
 // elements — words in letter-built scripts, and runs of
 // single characters in scripts without word units
-// (Chinese, Japanese, Korean, Thai...). A fuzzy verse is
-// one where every element matches somewhere in the verse:
-// a word as a whole or partial (substring) word match, in
-// any position, and a character run by its Gestalt
-// likeness to the verse's best-matching window. The
+// (Chinese, Japanese, Korean, Thai...). A run the caller
+// could segment into words (the app's NLTokenizer) carries
+// those words too. A fuzzy verse is one where every
+// element matches somewhere in the verse: a word as a
+// whole or partial (substring) word match, in any
+// position, a character run by its Gestalt likeness to
+// the verse's best-matching window, and a segmented run
+// by whichever of its two likenesses — Gestalt, or its
+// words matched anywhere in the verse — is higher. The
 // verse's
 // likeness score is the average of the elements'
 // likenesses. A query word the version does not contain
@@ -82,11 +86,14 @@ public enum FuzzyMatch {
     }
 
     /// One unit of a fuzzy query: a word in a letter-built
-    /// script, or a run of characters in a script without
-    /// word units, matched character by character.
+    /// script, a run of characters in a script without
+    /// word units matched character by character, or such
+    /// a run together with the words the caller segmented
+    /// it into (REQ-SE-3).
     public enum FuzzyElement: Equatable {
         case word(String)
         case charRun(String)
+        case segmentedRun(run: String, words: [String])
     }
 
     /// A query broken into its fuzzy elements, in order:
@@ -144,7 +151,9 @@ public enum FuzzyMatch {
     /// counts only when the shorter side has at least two
     /// characters, so a stray one-letter word cannot
     /// stand in for a longer one. A character-run element
-    /// scores by Gestalt likeness (see `charRunScore`).
+    /// scores by Gestalt likeness (see `charRunScore`); a
+    /// segmented run scores by the higher of that and its
+    /// words' average likeness (see `segmentedRunScore`).
     /// The verse's score is the elements' average.
     public static func score(
         elements: [FuzzyElement], verseText: String,
@@ -163,11 +172,48 @@ public enum FuzzyMatch {
                     query, in: verseWords, correction: corrections[query])
             case .charRun(let run):
                 elementScore = charRunScore(run, in: lowered)
+            case .segmentedRun(let run, let words):
+                elementScore = segmentedRunScore(
+                    run, words: words, in: lowered)
             }
             guard let elementScore else { return nil }
             total += elementScore
         }
         return total / Double(elements.count)
+    }
+
+    /// One segmented run's likeness in a verse: the
+    /// higher of the run's Gestalt likeness and its
+    /// words' average likeness — a word present anywhere
+    /// in the verse scores 1, an absent word its own
+    /// Gestalt likeness to the verse's best window, and
+    /// a word sharing no character with the verse fails
+    /// the word average (the Gestalt likeness may still
+    /// carry the element). Segmentation only ever adds:
+    /// words matched out of order or across an inserted
+    /// particle score where the run's contiguity-leaning
+    /// Gestalt likeness cannot, and a substituted
+    /// character poisoning its word cannot drag the
+    /// element below the Gestalt score. Nil when neither
+    /// likeness matches at all.
+    private static func segmentedRunScore(
+        _ run: String, words: [String], in loweredVerse: String
+    ) -> Double? {
+        let gestalt = charRunScore(run, in: loweredVerse)
+        guard !words.isEmpty else { return gestalt }
+        var total = 0.0
+        for word in words {
+            if loweredVerse.contains(word) {
+                total += 1.0
+            } else if let likeness = charRunScore(
+                word, in: loweredVerse) {
+                total += likeness
+            } else {
+                return gestalt
+            }
+        }
+        let wordAverage = total / Double(words.count)
+        return max(gestalt ?? 0, wordAverage)
     }
 
     /// One character run's likeness in a verse: the
