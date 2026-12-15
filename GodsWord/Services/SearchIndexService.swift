@@ -533,6 +533,58 @@ final class SearchIndexService {
         }
         candidates = Array(candidates.prefix(Self.candidateLimit))
 
+        // The BM25 second-order correction's statistics
+        // (REQ-SE-3): each segmented word's inverse
+        // document frequency from the words table's
+        // posting counts, and the version's average
+        // verse length. Single-character pieces carry
+        // no postings and take no part; the correction
+        // only orders near-equals, so the commonest
+        // pieces are the ones it can spare.
+        var wordIDFs: [(word: String, idf: Double)] = []
+        var averageVerseLength = 0.0
+        if !segmentedWords.isEmpty {
+            var verseCount = 0
+            if let stmt = db.prepare("""
+                SELECT COUNT(*),
+                    COALESCE(SUM(LENGTH(text)), 0) FROM verses
+                """) {
+                if db.step(stmt) {
+                    verseCount = db.columnInt(stmt, 0)
+                    if verseCount > 0 {
+                        averageVerseLength =
+                            Double(db.columnInt(stmt, 1))
+                            / Double(verseCount)
+                    }
+                }
+                db.finalize(stmt)
+            }
+            let placeholders = segmentedWords.map { _ in "?" }
+                .joined(separator: ", ")
+            if verseCount > 0,
+               let stmt = db.prepare(
+                   "SELECT word, COUNT(*) FROM words"
+                   + " WHERE word IN (" + placeholders + ")"
+                   + " GROUP BY word") {
+                for (offset, word) in segmentedWords.enumerated() {
+                    db.bindText(stmt, Int32(offset + 1), word)
+                }
+                var frequencies: [String: Int] = [:]
+                while db.step(stmt) {
+                    if let word = db.columnText(stmt, 0) {
+                        frequencies[word] = db.columnInt(stmt, 1)
+                    }
+                }
+                db.finalize(stmt)
+                let total = Double(verseCount)
+                wordIDFs = segmentedWords.map { word in
+                    let frequency = Double(frequencies[word] ?? 0)
+                    return (word, log(1 + (total - frequency + 0.5)
+                                      / (frequency + 0.5)))
+                }
+            }
+        }
+
         let exactKeys = Set(exact.map {
             "\($0.overall):\($0.chapter):\($0.verse)"
         })
@@ -541,11 +593,24 @@ final class SearchIndexService {
             let hit = candidate.hit
             if exactKeys.contains(
                 "\(hit.overall):\(hit.chapter):\(hit.verse)") { continue }
-            guard let score = FuzzyMatch.score(
+            guard var score = FuzzyMatch.score(
                     elements: elements, verseText: candidate.text,
-                    corrections: corrections),
-                  score >= FuzzyMatch.floor - 1e-9
+                    corrections: corrections)
             else { continue }
+            if !wordIDFs.isEmpty {
+                let terms = wordIDFs.map { entry in
+                    (idf: entry.idf,
+                     frequency: Self.occurrences(
+                        of: entry.word, in: candidate.text))
+                }
+                score = FuzzyMatch.correctedScore(
+                    score,
+                    normalizedBM25: FuzzyMatch.normalizedBM25(
+                        terms: terms,
+                        verseLength: candidate.text.count,
+                        averageVerseLength: averageVerseLength))
+            }
+            guard score >= FuzzyMatch.floor - 1e-9 else { continue }
             scored.append(BibleSearch.ScoredHit(hit: hit, score: score))
         }
         scored.sort {
@@ -574,6 +639,21 @@ final class SearchIndexService {
             else { return element }
             return .segmentedRun(run: run, words: words)
         }
+    }
+
+    /// Non-overlapping occurrences of a word in a
+    /// verse's text, for the BM25 term frequency.
+    private nonisolated static func occurrences(
+        of word: String, in text: String
+    ) -> Int {
+        var count = 0
+        var start = text.startIndex
+        while let range = text.range(
+            of: word, range: start ..< text.endIndex) {
+            count += 1
+            start = range.upperBound
+        }
+        return count
     }
 
     /// The words of a text in a script without spaces —

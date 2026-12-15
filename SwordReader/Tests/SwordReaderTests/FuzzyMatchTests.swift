@@ -220,8 +220,8 @@ final class FuzzyMatchTests: XCTestCase {
             verseText: "恶人经营，得虚浮的工价；撒义种的，得实在的果效。")
         XCTAssertEqual(substituted ?? 0, 0.8, accuracy: 0.001)
         // A word sharing no character with the verse
-        // fails the word average; the Gestalt likeness
-        // (the block 岁首， 2 of 4) still scores.
+        // accounts for none of its characters; the
+        // length-weighted likeness is 2 of 4.
         let absentWord = FuzzyMatch.score(
             elements: [.segmentedRun(run: "岁首年终",
                                      words: ["岁首", "年终"])],
@@ -229,9 +229,8 @@ final class FuzzyMatchTests: XCTestCase {
         XCTAssertEqual(absentWord ?? 0, 0.5, accuracy: 0.001)
         // Nothing dropped: 恩慈领悔改 segmented as
         // 恩慈/领/悔改 scores Rom 2:4 in full, while a
-        // verse holding only 悔改 (Jer 8:6) fails the
-        // word average — 恩慈 shares no character with
-        // it — and falls back to the Gestalt likeness.
+        // verse holding only 悔改 (Jer 8:6) accounts
+        // for two of the run's five characters.
         let rom = "还是你藐视他丰富的恩慈、宽容、忍耐，"
             + "不晓得他的恩慈是领你悔改呢？"
         let full = FuzzyMatch.score(
@@ -250,6 +249,66 @@ final class FuzzyMatchTests: XCTestCase {
             elements: [.segmentedRun(run: "岁首年终",
                                      words: ["岁首", "年终"])],
             verseText: "天地之间，万物生长"))
+    }
+
+    // REQ-SE-3: the segmented likeness is
+    // length-weighted — the share of the run's
+    // characters accounted for — and an absent word
+    // accounts for none of its characters instead of
+    // failing the whole likeness. 律法下做律法 against
+    // 1 Cor 9:20, which reads 作 where the query has
+    // 做： five of six characters.
+    func testSegmentedLengthWeighted() {
+        let cor = "向犹太人，我就作犹太人，为要得犹太人；"
+            + "向律法以下的人，我虽不在律法以下，"
+            + "还是作律法以下的人，为要得律法以下的人。"
+        let score = FuzzyMatch.score(
+            elements: [.segmentedRun(
+                run: "律法下做律法",
+                words: ["律法", "下", "做", "律法"])],
+            verseText: cor)
+        XCTAssertEqual(score ?? 0, 5.0 / 6.0, accuracy: 0.001)
+    }
+
+    // REQ-SE-3: the BM25 second-order correction is
+    // bounded and never demotes — it raises a score
+    // toward 1 by at most alpha of the remaining
+    // distance, so a verse the likeness showed cannot
+    // be pushed under a display floor, and verses
+    // tied on likeness separate by matched-word
+    // rarity and concentration.
+    func testBM25CorrectionBounded() {
+        // No matched word: no correction.
+        let none = FuzzyMatch.normalizedBM25(
+            terms: [(idf: 5, frequency: 0)],
+            verseLength: 30, averageVerseLength: 30)
+        XCTAssertEqual(none, 0, accuracy: 0.001)
+        XCTAssertEqual(
+            FuzzyMatch.correctedScore(0.75, normalizedBM25: none),
+            0.75, accuracy: 0.001)
+        // A rare word matched repeatedly in a short
+        // verse outweighs the same word once in a long
+        // verse; both stay inside 0...1.
+        let concentrated = FuzzyMatch.normalizedBM25(
+            terms: [(idf: 5, frequency: 3)],
+            verseLength: 20, averageVerseLength: 30)
+        let scattered = FuzzyMatch.normalizedBM25(
+            terms: [(idf: 5, frequency: 1)],
+            verseLength: 60, averageVerseLength: 30)
+        XCTAssertGreaterThan(concentrated, scattered)
+        XCTAssertLessThanOrEqual(concentrated, 1)
+        // The correction's bound: at most alpha of the
+        // distance to 1, never below the likeness.
+        let corrected = FuzzyMatch.correctedScore(
+            0.75, normalizedBM25: 1)
+        XCTAssertEqual(corrected, 0.775, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(
+            FuzzyMatch.correctedScore(0.5, normalizedBM25: 0.3),
+            0.5)
+        // A full likeness stays full.
+        XCTAssertEqual(
+            FuzzyMatch.correctedScore(1, normalizedBM25: 1),
+            1, accuracy: 0.001)
     }
 
     func testReversePartialCounts() {
