@@ -1730,9 +1730,10 @@ Multiple (KJV Gen 1:1-2):
   Japanese, Korean, Thai...), runs of single
   characters. A run in a script without spaces (Han,
   kana, Thai) is also segmented into words by the
-  system's NLTokenizer — words of two or more
-  characters, single-character particles dropped — and
-  carries those words as a segmented run. A verse
+  system's NLTokenizer — every word kept,
+  single-character particles included, so nothing is
+  dropped from the score — and carries those words
+  as a segmented run. A verse
   matches fuzzily when every element matches somewhere
   in it: a word as a whole or partial (substring) word
   match, in any position — the words need not be
@@ -1828,8 +1829,9 @@ Multiple (KJV Gen 1:1-2):
   way. The database also holds a words table — every
   (word, verse) pair NLTokenizer segments out of the
   verses in scripts without spaces (Han, kana, Thai),
-  words of two or more characters, one row per word
-  per verse — which the fuzzy tier's candidate
+  words of two or more characters (single characters
+  count in scoring but are not posted), one row per
+  word per verse — which the fuzzy tier's candidate
   fetching reads (REQ-SE-3); an index written before
   it existed is treated as not built the same way.
   The first search in a version asks the user to confirm

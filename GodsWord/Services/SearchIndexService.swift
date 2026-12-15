@@ -355,7 +355,11 @@ final class SearchIndexService {
                 if run.count >= 3, !drivingRuns.contains(run) {
                     drivingRuns.append(run)
                 }
-                for word in words where !segmentedWords.contains(word) {
+                // Fetching by word postings uses words of
+                // two or more characters; single characters
+                // still count in the score itself.
+                for word in words where word.count >= 2
+                    && !segmentedWords.contains(word) {
                     segmentedWords.append(word)
                 }
             default: break
@@ -574,12 +578,15 @@ final class SearchIndexService {
 
     /// The words of a text in a script without spaces —
     /// Han, kana, Thai — by the system's NLTokenizer,
-    /// keeping words of two or more characters:
-    /// single-character particles match anywhere and
-    /// would only dilute the score. Nil for scripts
-    /// the segmenter is not asked about. Used on the
-    /// query's character runs and, at index build, on
-    /// every verse.
+    /// keeping every word, single-character particles
+    /// included: nothing is dropped, so every character
+    /// of the query counts in the segmented score (a
+    /// dropped 领 once left 恩慈领悔改 scoring on 悔改
+    /// alone, 100% for every verse containing it). Nil
+    /// for scripts the segmenter is not asked about.
+    /// Used on the query's character runs and, at index
+    /// build, on every verse (postings keep only words
+    /// of two or more characters).
     private nonisolated static func segmentedWords(
         in run: String
     ) -> [String]? {
@@ -608,7 +615,7 @@ final class SearchIndexService {
             in: run.startIndex ..< run.endIndex
         ) { range, _ in
             let word = String(run[range])
-            if word.count >= 2, word.allSatisfy({ $0.isLetter }) {
+            if word.allSatisfy({ $0.isLetter }) {
                 words.append(word)
             }
             return true
@@ -914,7 +921,7 @@ final class SearchIndexService {
             for entry in entries {
                 guard let words = segmentedWords(in: entry.text)
                 else { continue }
-                for word in Set(words) {
+                for word in Set(words) where word.count >= 2 {
                     db.reset(stmt)
                     db.bindText(stmt, 1, word)
                     db.bindInt(stmt, 2, entry.overall)

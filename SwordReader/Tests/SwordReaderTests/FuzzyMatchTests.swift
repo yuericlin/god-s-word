@@ -227,6 +227,24 @@ final class FuzzyMatchTests: XCTestCase {
                                      words: ["岁首", "年终"])],
             verseText: "岁首之时，万物更新")
         XCTAssertEqual(absentWord ?? 0, 0.5, accuracy: 0.001)
+        // Nothing dropped: 恩慈领悔改 segmented as
+        // 恩慈/领/悔改 scores Rom 2:4 in full, while a
+        // verse holding only 悔改 (Jer 8:6) fails the
+        // word average — 恩慈 shares no character with
+        // it — and falls back to the Gestalt likeness.
+        let rom = "还是你藐视他丰富的恩慈、宽容、忍耐，"
+            + "不晓得他的恩慈是领你悔改呢？"
+        let full = FuzzyMatch.score(
+            elements: [.segmentedRun(run: "恩慈领悔改",
+                                     words: ["恩慈", "领", "悔改"])],
+            verseText: rom)
+        XCTAssertEqual(full ?? 0, 1.0, accuracy: 0.001)
+        let onlyRepent = FuzzyMatch.score(
+            elements: [.segmentedRun(run: "恩慈领悔改",
+                                     words: ["恩慈", "领", "悔改"])],
+            verseText: "我留心听，听见他们说不正直的话。"
+                + "无人悔改恶行，说：我做的是甚么呢？")
+        XCTAssertEqual(onlyRepent ?? 0, 0.4, accuracy: 0.001)
         // Neither likeness matches: no match.
         XCTAssertNil(FuzzyMatch.score(
             elements: [.segmentedRun(run: "岁首年终",
