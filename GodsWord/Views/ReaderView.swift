@@ -6,6 +6,20 @@ import SwiftUI
 import UIKit
 import SwordReader
 
+/// The reading column's maximum width (REQ-IP-2): on iPad
+/// the chapter text — and, in portrait, the auxiliary
+/// panel's content — sits in a centered column this wide
+/// instead of stretching across the screen. Wider than any
+/// iPhone, so iPhone layout is unchanged.
+let readingColumnWidth: CGFloat = 720
+
+/// Whether this device is an iPad (REQ-IP-1): the auxiliary
+/// panel is always shown there, with no toggle button and
+/// no swipe-to-collapse.
+var isPadDevice: Bool {
+    UIDevice.current.userInterfaceIdiom == .pad
+}
+
 struct ReaderView: View {
     let history: ReadingHistory
     @Binding var path: NavigationPath
@@ -29,8 +43,10 @@ struct ReaderView: View {
 
     @State private var showingBookChapterPicker = false
     @State private var showingBookmarks = false
-    /// The auxiliary panel starts collapsed (REQ-AP-1); its toggle is
-    /// the arrow button in the bottom bar.
+    /// The auxiliary panel starts collapsed on iPhone
+    /// (REQ-AP-1); its toggle is the arrow button in the
+    /// bottom bar. On iPad the panel is always shown and
+    /// this state is not used (REQ-IP-1).
     @State private var panelCollapsed = true
     @State private var strongsKey: String?
     @State private var dwellTask: Task<Void, Never>?
@@ -42,9 +58,13 @@ struct ReaderView: View {
     /// reports window coordinates; this is what converts them into
     /// the reader's own start zones (REQ-GS-2).
     @State private var readerFrame: CGRect = .zero
-    /// This view's total height, measured on the root VStack and passed
-    /// to the auxiliary panel: the expanded panel is 30% of it.
+    /// This view's total size, measured on the root stack:
+    /// the height is passed to the auxiliary panel (the
+    /// expanded panel is the Panel size setting's share of
+    /// it in portrait), and width against height decides
+    /// the side-by-side landscape layout (REQ-IP-3).
     @State private var rootHeight: CGFloat = 0
+    @State private var rootWidth: CGFloat = 0
     @State private var bottomRowWidth: CGFloat = 0
     @ScaledMetric(relativeTo: .body) private var bottomIconSize: CGFloat = 19
     @ScaledMetric(relativeTo: .body) private var bottomRowHeight: CGFloat = 28
@@ -130,24 +150,59 @@ struct ReaderView: View {
         )
     }
 
+    /// Landscape (wider than tall) puts the auxiliary panel
+    /// beside the reader instead of below it (REQ-IP-3) —
+    /// reachable only on iPad, which is always expanded,
+    /// while the iPhone stays portrait. A collapsed panel
+    /// never takes the side slot.
+    private var sideBySide: Bool {
+        rootHeight > 0 && rootWidth > rootHeight
+            && (isPadDevice || !panelCollapsed)
+    }
+
+    /// The auxiliary panel: Notes / Commentary / Strong's /
+    /// Recents / Highlights tabs (REQ-AP-1). It reads the
+    /// same history and the verse selection; the reading
+    /// text is untouched. On iPhone it starts collapsed and
+    /// renders nothing until the bottom-bar toggle opens
+    /// it; on iPad it is always shown (REQ-IP-1).
+    private var auxiliaryPanel: some View {
+        AuxiliaryPanelView(history: history,
+                           selectedVerses: selectedVerses,
+                           availableVersions: availableVersions,
+                           parallelSync: parallelSync,
+                           collapsed: isPadDevice
+                               ? .constant(false) : $panelCollapsed,
+                           totalHeight: rootHeight,
+                           sideBySide: sideBySide,
+                           collapsible: !isPadDevice)
+    }
+
     var body: some View {
         ZStack {
-            VStack(spacing: 0) {
-                readerContent
-                // Auxiliary panel below the reading panel: Notes / Commentary /
-                // Strong's / Recents / Highlights tabs (REQ-AP-1). It reads the same history
-                // and the verse selection; the reading text above is untouched.
-                // Collapsed (the default) it renders nothing — the toggle is
-                // the arrow button in the bottom bar, next to the chapter
-                // controls.
-                AuxiliaryPanelView(history: history,
-                                   selectedVerses: selectedVerses,
-                                   availableVersions: availableVersions,
-                                   parallelSync: parallelSync,
-                                   collapsed: $panelCollapsed,
-                                   totalHeight: rootHeight)
+            Group {
+                if sideBySide {
+                    HStack(spacing: 0) {
+                        readerContent
+                        Divider()
+                        auxiliaryPanel
+                            .frame(width: rootWidth
+                                * CGFloat(personalData.panelHeightPercent)
+                                / 100)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        readerContent
+                        auxiliaryPanel
+                    }
+                }
             }
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { rootHeight = $0 }
+            .onGeometryChange(for: CGSize.self, of: \.size) {
+                rootWidth = $0.width
+                rootHeight = $0.height
+            }
+            .animation(.easeInOut(duration: 0.25), value: sideBySide)
+            .animation(.easeInOut(duration: 0.25), value: panelCollapsed)
             // The bookmarks panel overlays the whole reader —
             // reading view and auxiliary panel alike — from
             // outside their layout stack, so showing or hiding
@@ -328,6 +383,10 @@ struct ReaderView: View {
             }
         }
         .padding()
+        // The reading column (REQ-IP-2): capped and centered
+        // on iPad, full width on iPhone.
+        .frame(maxWidth: readingColumnWidth)
+        .frame(maxWidth: .infinity)
         // Long-press on empty reading area (margins, gaps)
         // offers to take a chapter-level note.
         .contextMenu {
@@ -435,8 +494,12 @@ struct ReaderView: View {
                                bookmarks: currentMarks,
                                style: .mini,
                                onJump: { _ in })
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                // At the reading column's trailing edge
+                // (REQ-IP-2), 10 points inside it — the
+                // screen's edge on iPhone.
                 .padding(.trailing, 10)
+                .frame(maxWidth: readingColumnWidth, alignment: .trailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -1537,11 +1600,15 @@ struct ReaderView: View {
                     // Auxiliary panel toggle, next to the chapter
                     // controls (REQ-AP-1): an up arrow when the panel
                     // is collapsed, a down arrow when it is open.
-                    Button { panelCollapsed.toggle() } label: {
-                        Label(panelCollapsed ? "Show Panel" : "Hide Panel",
-                              systemImage: panelCollapsed ? "chevron.up" : "chevron.down")
+                    // No toggle on iPad, where the panel is always
+                    // shown (REQ-IP-1).
+                    if !isPadDevice {
+                        Button { panelCollapsed.toggle() } label: {
+                            Label(panelCollapsed ? "Show Panel" : "Hide Panel",
+                                  systemImage: panelCollapsed ? "chevron.up" : "chevron.down")
+                        }
+                        .labelStyle(.iconOnly)
                     }
-                    .labelStyle(.iconOnly)
                     // Search (REQ-SE-1), next to the panel toggle.
                     Button { showingSearch = true } label: {
                         Label("Search", systemImage: "magnifyingglass")

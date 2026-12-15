@@ -710,34 +710,36 @@ final class AuxiliaryPanelRequirementsTests: XCTestCase {
         XCTAssertFalse(info.isDownloadableBible)
     }
 
-    // REQ-AP-18: swipe-down-to-collapse fires only on a committed
-    // downward swipe — enough travel AND a predicted end well past
-    // it (a flick). Scroll drags inside the panel, slow drags, and
-    // upward swipes never collapse it.
+    // REQ-AP-18: swipe-to-collapse fires only on a committed
+    // swipe along the collapse axis (down below the reader,
+    // right beside it, REQ-IP-3) — enough travel AND a
+    // predicted end well past it (a flick). Scroll drags inside
+    // the panel, slow drags, and swipes against the axis never
+    // collapse it.
     func testPanelCollapseGesture() {
-        // Header bottom at 50: swipes starting at or above it may
+        // Header limit at 50: swipes starting at or above it may
         // collapse; the travel rules are the committed-swipe ones.
         XCTAssertTrue(PanelCollapseGesture.shouldCollapse(
-            translation: 60, predictedEnd: 200, startY: 10, headerBottom: 50))
+            translation: 60, predictedEnd: 200, start: 10, headerLimit: 50))
         XCTAssertTrue(PanelCollapseGesture.shouldCollapse(
-            translation: 50, predictedEnd: 110, startY: 50, headerBottom: 50))
+            translation: 50, predictedEnd: 110, start: 50, headerLimit: 50))
         // Too little travel, however hard the flick.
         XCTAssertFalse(PanelCollapseGesture.shouldCollapse(
-            translation: 49, predictedEnd: 300, startY: 10, headerBottom: 50))
+            translation: 49, predictedEnd: 300, start: 10, headerLimit: 50))
         // A long but slow drag (predicted end close to the travel).
         XCTAssertFalse(PanelCollapseGesture.shouldCollapse(
-            translation: 120, predictedEnd: 100, startY: 10, headerBottom: 50))
-        // Upward swipes and taps never collapse.
+            translation: 120, predictedEnd: 100, start: 10, headerLimit: 50))
+        // Swipes against the axis and taps never collapse.
         XCTAssertFalse(PanelCollapseGesture.shouldCollapse(
-            translation: -80, predictedEnd: -300, startY: 10, headerBottom: 50))
+            translation: -80, predictedEnd: -300, start: 10, headerLimit: 50))
         XCTAssertFalse(PanelCollapseGesture.shouldCollapse(
-            translation: 0, predictedEnd: 0, startY: 10, headerBottom: 50))
+            translation: 0, predictedEnd: 0, start: 10, headerLimit: 50))
         // A committed swipe that starts below the tab bar is the
         // content's scrolling — it never collapses the panel.
         XCTAssertFalse(PanelCollapseGesture.shouldCollapse(
-            translation: 60, predictedEnd: 200, startY: 51, headerBottom: 50))
+            translation: 60, predictedEnd: 200, start: 51, headerLimit: 50))
         XCTAssertFalse(PanelCollapseGesture.shouldCollapse(
-            translation: 200, predictedEnd: 400, startY: 120, headerBottom: 50))
+            translation: 200, predictedEnd: 400, start: 120, headerLimit: 50))
     }
 
     // REQ-GS-2: a reader swipe's action is decided by where it

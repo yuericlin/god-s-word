@@ -301,14 +301,14 @@ common_target = {
     "DEVELOPMENT_TEAM": '""',
     "INFOPLIST_FILE": "GodsWord/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "1.2.41",
-    "CURRENT_PROJECT_VERSION": "47",
+    "MARKETING_VERSION": "1.2.42",
+    "CURRENT_PROJECT_VERSION": "48",
     "SWIFT_OBJC_BRIDGING_HEADER": "GodsWord/GodsWord-Bridging-Header.h",
     "PRODUCT_BUNDLE_IDENTIFIER": "com.lys.godsword",
     "PRODUCT_NAME": '"$(TARGET_NAME)"',
     "SWIFT_EMIT_LOC_STRINGS": "YES",
     "SWIFT_VERSION": "6.0",
-    "TARGETED_DEVICE_FAMILY": "1",
+    "TARGETED_DEVICE_FAMILY": "1,2",
 }
 config("TargetDebug", {**common_target})
 config("TargetRelease", {**common_target})

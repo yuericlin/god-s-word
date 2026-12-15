@@ -163,14 +163,27 @@ struct AuxiliaryPanelView: View {
     let parallelSync: ParallelSyncState
     /// Owned by ReaderView: the toggle button lives in the reader's
     /// bottom bar, next to the chapter controls (REQ-AP-1). When
-    /// collapsed, the panel renders nothing at all.
+    /// collapsed, the panel renders nothing at all. On iPad
+    /// ReaderView passes a constant false — always shown
+    /// (REQ-IP-1).
     @Binding var collapsed: Bool
-    /// The reader view's total height, passed by ReaderView: the
-    /// expanded panel — tab bar plus content — is the Panel height
-    /// setting's share of it (30% until the setting is changed).
-    /// Zero until ReaderView's first measurement lands (and in
-    /// previews), where the content keeps its old fixed height.
+    /// The reader view's total height, passed by ReaderView: in
+    /// portrait the expanded panel — tab bar plus content — is
+    /// the Panel size setting's share of it (30% until the
+    /// setting is changed); beside the reader it is the full
+    /// height the content fills (REQ-IP-3). Zero until
+    /// ReaderView's first measurement lands (and in previews),
+    /// where the content keeps its old fixed height.
     var totalHeight: CGFloat = 0
+    /// Beside the reader in landscape (REQ-IP-3) instead of
+    /// below it: the panel's width is the Panel size share,
+    /// set by ReaderView's frame, and its content takes the
+    /// full height.
+    var sideBySide: Bool = false
+    /// Whether the swipe-to-collapse gesture is armed
+    /// (REQ-AP-18): iPhone only — on iPad the panel is
+    /// always shown (REQ-IP-1).
+    var collapsible: Bool = true
 
     @EnvironmentObject private var personalData: PersonalData
     @Environment(\.moduleStore) private var store
@@ -286,22 +299,31 @@ struct AuxiliaryPanelView: View {
         }
     }
 
-    /// Swipe down from the panel's header to collapse it (REQ-AP-18).
-    /// Simultaneous, so the tabs' own scrolling and taps keep
-    /// working; whether a finished drag counts as a collapse swipe
-    /// is PanelCollapseGesture's call (unit-tested). The drag's
-    /// start location is in this panel's own coordinates, so the
-    /// header is everything from its top edge down through the
-    /// tab bar (the divider plus the measured tab-bar height); a
-    /// drag starting below that is the content's scroll.
+    /// Swipe from the panel's header toward its exit edge to
+    /// collapse it (REQ-AP-18): down below the reader, right
+    /// beside it (REQ-IP-3). Simultaneous, so the tabs' own
+    /// scrolling and taps keep working; whether a finished
+    /// drag counts as a collapse swipe is
+    /// PanelCollapseGesture's call (unit-tested). The drag's
+    /// start location is in this panel's own coordinates, so
+    /// the header is everything from its top edge down
+    /// through the tab bar (the divider plus the measured
+    /// tab-bar height); a drag starting below that is the
+    /// content's scroll. Disarmed where the panel cannot
+    /// collapse (iPad, REQ-IP-1).
     private var collapseGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .onEnded { value in
+                guard collapsible else { return }
                 if PanelCollapseGesture.shouldCollapse(
-                    translation: value.translation.height,
-                    predictedEnd: value.predictedEndTranslation.height,
-                    startY: value.startLocation.y,
-                    headerBottom: tabBarHeight + 1) {
+                    translation: sideBySide
+                        ? value.translation.width
+                        : value.translation.height,
+                    predictedEnd: sideBySide
+                        ? value.predictedEndTranslation.width
+                        : value.predictedEndTranslation.height,
+                    start: value.startLocation.y,
+                    headerLimit: tabBarHeight + 1) {
                     collapsed = true
                 }
             }
@@ -520,39 +542,82 @@ struct AuxiliaryPanelView: View {
         .font(.subheadline)
     }
 
-    /// Height of the tab content: the whole expanded panel — divider,
-    /// control row, and content — is the Panel height setting's share
-    /// of the total height (30% until the setting is changed), the
-    /// same in every mode. Before ReaderView's first measurement
-    /// lands (totalHeight still zero), the content keeps the old
-    /// fixed 264.
+    /// Height of the tab content. Below the reader, the whole
+    /// expanded panel — divider, control row, and content —
+    /// is the Panel size setting's share of the total height
+    /// (30% until the setting is changed), the same in every
+    /// mode; before ReaderView's first measurement lands
+    /// (totalHeight still zero), the content keeps the old
+    /// fixed 264. Beside the reader (REQ-IP-3) the panel
+    /// takes the full height and the content takes what the
+    /// control row leaves.
     private var contentHeight: CGFloat {
+        if sideBySide {
+            return max(totalHeight - tabBarHeight, 80)
+        }
         guard totalHeight > 0 else { return 264 }
         let share = totalHeight * CGFloat(personalData.panelHeightPercent) / 100
         return max(share - tabBarHeight - 1, 80)
     }
 
-    /// The expanded panel: the control row plus the selected
-    /// tab's content.
-    private var expandedBody: some View {
-        VStack(spacing: 0) {
-            Divider()
-            controlRow
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) {
-                    tabBarHeight = $0
-                }
+    /// The panel's own height: the Panel size share below
+    /// the reader, the full height beside it (REQ-IP-3).
+    /// The reference chapter view takes exactly this much
+    /// of the auxiliary area (REQ-IP-4).
+    private var panelHeight: CGFloat {
+        sideBySide ? totalHeight
+            : contentHeight + tabBarHeight + 1
+    }
 
-            Group {
-                switch tab {
-                case .notes: notesTab
-                case .commentary: commentaryTab
-                case .strongs: strongsTab
-                case .recents: recentsTab
-                case .highlights: highlightsTab
-                case .parallel: parallelTab
-                }
+    /// The panel's control row and tab content.
+    private var panelBody: some View {
+        VStack(spacing: 0) {
+            if !sideBySide {
+                Divider()
             }
-            .frame(height: contentHeight)
+            VStack(spacing: 0) {
+                controlRow
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) {
+                        tabBarHeight = $0
+                    }
+
+                Group {
+                    switch tab {
+                    case .notes: notesTab
+                    case .commentary: commentaryTab
+                    case .strongs: strongsTab
+                    case .recents: recentsTab
+                    case .highlights: highlightsTab
+                    case .parallel: parallelTab
+                    }
+                }
+                .frame(height: contentHeight)
+            }
+            // In portrait the content sits in the reading
+            // column (REQ-IP-2); Parallel uses the full
+            // width, and beside the reader the panel's own
+            // width is the limit (REQ-IP-3).
+            .frame(maxWidth: sideBySide || tab == .parallel
+                ? .infinity : readingColumnWidth)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The expanded panel: the control row plus the selected
+    /// tab's content — or, on iPad, the reference chapter
+    /// view in the panel's place (REQ-IP-4).
+    private var expandedBody: some View {
+        Group {
+            if isPadDevice, let link = referenceLink {
+                ReferenceChapterView(version: link.version,
+                                     target: link.target,
+                                     onReadChapter: { link.onReadChapter() },
+                                     onClose: { referenceLink = nil })
+                    .environmentObject(personalData)
+                    .frame(height: panelHeight)
+            } else {
+                panelBody
+            }
         }
         .background(.regularMaterial)
         .simultaneousGesture(collapseGesture)
@@ -616,7 +681,10 @@ struct AuxiliaryPanelView: View {
                 }
             }
         }
-        .sheet(item: $referenceLink) { link in
+        // The reference chapter sheet (REQ-AP-20) is
+        // iPhone-only; on iPad it shows in the auxiliary
+        // area instead (REQ-IP-4).
+        .sheet(item: isPadDevice ? .constant(nil) : $referenceLink) { link in
             ReferenceChapterView(version: link.version,
                                  target: link.target) {
                 link.onReadChapter()
@@ -2292,6 +2360,10 @@ struct ReferenceChapterView: View {
     let version: BibleVersion
     let target: ScriptureReferenceTarget
     let onReadChapter: () -> Void
+    /// Set when the view sits in the auxiliary area instead
+    /// of a sheet (iPad, REQ-IP-4): Done and Read More close
+    /// through it rather than dismissing a presentation.
+    var onClose: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var personalData: PersonalData
@@ -2310,6 +2382,14 @@ struct ReferenceChapterView: View {
 
     private var title: String {
         "\(version.bookName(overall: target.overallBook)) \(target.chapter)"
+    }
+
+    private func close() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
+        }
     }
 
     var body: some View {
@@ -2395,7 +2475,7 @@ struct ReferenceChapterView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { close() }
                 }
                 // The bottom button sits in the bottom bar
                 // with the Strong's dictionary view's back /
@@ -2405,7 +2485,7 @@ struct ReferenceChapterView: View {
                 ToolbarItem(placement: .bottomBar) {
                     Button("Read More") {
                         onReadChapter()
-                        dismiss()
+                        close()
                     }
                 }
             }

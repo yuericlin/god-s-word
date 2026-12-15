@@ -160,7 +160,7 @@ struct SettingsView: View {
                         PanelHeightSettingsView()
                     } label: {
                         HStack {
-                            Text("Panel height")
+                            Text("Panel size")
                             Spacer()
                             Text("\(personalData.panelHeightPercent)%")
                                 .foregroundStyle(.secondary)
@@ -820,11 +820,11 @@ struct PanelModePicker: View {
     }
 }
 
-/// The auxiliary panel's height (REQ-AP-22): a slider from
-/// 25% to 50% of the reader's height, snapping to the 5%
-/// stops, writing `PersonalData.panelHeightPercent`. The
-/// one height serves every mode — the panel's content
-/// height is computed from it whichever mode is showing.
+/// The auxiliary panel's size (REQ-AP-22): a slider from
+/// 25% to 50%, snapping to the 5% stops, writing
+/// `PersonalData.panelHeightPercent`. The one share serves
+/// every mode — of the reader's height below it, of its
+/// width beside it in landscape (REQ-IP-3).
 struct PanelHeightSettingsView: View {
     @EnvironmentObject private var personalData: PersonalData
 
@@ -855,10 +855,10 @@ struct PanelHeightSettingsView: View {
                 }
                 .padding(.vertical, 8)
             } footer: {
-                Text("The auxiliary panel's height as a share of the reading view — the same for every mode. The panel uses the new height as soon as you return to it.")
+                Text("The auxiliary panel's size as a share of the reading view — its height in portrait, its width beside the reader in landscape — the same for every mode. The panel uses the new size as soon as you return to it.")
             }
         }
-        .navigationTitle("Panel Height")
+        .navigationTitle("Panel Size")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

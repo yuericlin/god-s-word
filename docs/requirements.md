@@ -892,10 +892,12 @@ Multiple (KJV Gen 1:1-2):
   **Highlights**, **Notes**, **Parallel**, **Recents**, **Strong's**
   (REQ-PA-1) — named here, as everywhere they are listed, in
   alphabetical order.
-  The panel starts collapsed; collapsed, it
+  On iPhone the panel starts collapsed; collapsed, it
   renders nothing at all — the only trace is a toggle button in the
   reader's bottom bar, next to the chapter controls: an up arrow when
   collapsed (tap to expand), a down arrow when open (tap to collapse).
+  On iPad the panel is always shown, with no toggle button
+  (REQ-IP-1).
   All of the panel's controls live in a single row at its top, and
   no tab's content carries a header of its own. The row's leftmost
   control is the primary button: it shows the current mode, and
@@ -1049,17 +1051,20 @@ Multiple (KJV Gen 1:1-2):
   commentaries (its tags pass the same plain-text conversion).
   This unlocks DTN (Darby Translation Notes) and The Fourfold
   Gospel on CrossWire. RawText Bibles are not listed yet.
-- **REQ-AP-18:** Swiping down inside the auxiliary panel collapses
-  it (the same state as the bottom-bar toggle, REQ-AP-1). The
-  gesture is simultaneous with the tabs' own scrolling and taps,
+- **REQ-AP-18:** Swiping inside the auxiliary panel toward its
+  exit edge collapses it (the same state as the bottom-bar
+  toggle, REQ-AP-1): down when the panel sits below the
+  reader, left-to-right when it sits beside it (REQ-IP-3).
+  The gesture is simultaneous with the tabs' own scrolling and taps,
   and it fires only on a committed swipe: at least 50 points of
-  downward travel with a predicted end of at least 110 points
+  travel along that axis with a predicted end of at least 110 points
   (`PanelCollapseGesture` in SwordReader, unit-tested), so
   scrolling a tab's content — including scrolling back up toward
   its top — never collapses the panel by accident. The swipe must
   also start at or above the bottom of the panel's tab bar: a
   swipe that starts in a tab's content is scrolling, never a
-  collapse, however committed it is.
+  collapse, however committed it is. On iPad the gesture is
+  disabled — the panel is always shown (REQ-IP-1).
 - **REQ-AP-19:** Scripture references inside a commentary entry
   are tappable links, rendered blue and underlined (the same
   treatment as Strong's numbers, REQ-ST-3). For ThML commentaries
@@ -1096,11 +1101,13 @@ Multiple (KJV Gen 1:1-2):
   Items that do not parse (margin markers such as "*marg:",
   malformed data) stay plain text, and the entry's wording
   never changes.
-- **REQ-AP-20:** Tapping a commentary reference opens a sheet
-  showing the reference's whole chapter in the version being
-  read. The same sheet is what a Recents entry (REQ-AP-11) and
-  a Highlights row (REQ-HL-4) open, with the verses the tapped
-  entry names selected — or none, for a chapter-only entry.
+- **REQ-AP-20:** Tapping a commentary reference opens the
+  reference chapter view showing the reference's whole chapter
+  in the version being read — a sheet on iPhone, in the
+  auxiliary area on iPad (REQ-IP-4). The same view is what a
+  Recents entry (REQ-AP-11) and a Highlights row (REQ-HL-4)
+  open, with the verses the tapped entry names selected — or
+  none, for a chapter-only entry.
   The chapter renders the way the main reader renders it:
   the reader's mode (paragraph or verse by verse, following
   its setting), font, and line spacing, with section headings,
@@ -1121,10 +1128,10 @@ Multiple (KJV Gen 1:1-2):
   edge and at a verse number standing alone at a line's
   end (both device-verified).
   "Done" sits at the top-left (the cancellation action, where
-  the Strong's dictionary view puts it) and dismisses back to
-  the commentary; a bottom "Read More" button — a bottom-bar
+  the Strong's dictionary view puts it) and returns to the
+  panel; a bottom "Read More" button — a bottom-bar
   Label button styled like that view's back / forward arrow
-  buttons — dismisses and moves the main reader to that
+  buttons — closes the view and moves the main reader to that
   chapter, landing on the first referenced verse when the
   entry named verses.
 - **REQ-AP-21:** The panel remembers its current mode
@@ -1135,14 +1142,15 @@ Multiple (KJV Gen 1:1-2):
   stored, the panel opens on **Notes**. The stored mode is
   also shown by, and changeable in, Settings > Auxiliary >
   Current mode.
-- **REQ-AP-22:** The panel's height is a setting: a share
-  of the reader view's total height, from 25% to 50% in 5%
-  steps — 30% until the setting is changed. The one height
-  serves every mode: the panel's content height is computed
-  from it whichever mode is showing. It is a PersonalData
+- **REQ-AP-22:** The panel's size is a setting: a share of
+  the reader view, from 25% to 50% in 5% steps — 30% until
+  the setting is changed. The one share serves every mode
+  and both layouts: of the total height when the panel sits
+  below the reader, of the total width when it sits beside
+  it in landscape (REQ-IP-3). It is a PersonalData
   setting, carried in backups and iCloud settings like the
   panel's other settings, and is shown by, and changeable
-  in, Settings > Auxiliary > Panel height, as a slider
+  in, Settings > Auxiliary > Panel size, as a slider
   snapping to the steps. A stored or restored value outside
   the steps snaps to the nearest one.
 
@@ -1803,3 +1811,32 @@ Multiple (KJV Gen 1:1-2):
   while its fingerprint matches the version's data; a
   module re-download or a private version re-import
   invalidates it, and the next search asks again.
+
+## 23. iPad
+
+- **REQ-IP-1:** The app is universal: it runs full-screen on
+  iPad in every orientation (Split View included), while the
+  iPhone stays portrait-only. On iPad the auxiliary panel is
+  always shown — no show/hide button in the bottom bar and
+  no swipe-to-collapse (REQ-AP-1, REQ-AP-18); collapsing is
+  an iPhone behavior.
+- **REQ-IP-2:** Reading text sits in a centered column at
+  most 720 points wide instead of stretching across the
+  screen; the bookmark ribbons sit at the column's trailing
+  edge. In portrait the auxiliary panel's content takes the
+  same column (Parallel excepted — it uses the full width).
+  The column is wider than any iPhone, so iPhone layout is
+  unchanged.
+- **REQ-IP-3:** In landscape (wider than tall) the auxiliary
+  panel sits beside the reader, on the right, divided from
+  it by a vertical divider; the Panel size percentage
+  (REQ-AP-22) is then its share of the total width, and its
+  content takes the full height. In portrait it sits below
+  the reader with the percentage as its share of the total
+  height, as before. Rotating animates between the layouts.
+- **REQ-IP-4:** On iPad the reference chapter view
+  (REQ-AP-20) shows in the auxiliary area, in the panel's
+  place, instead of as a sheet: Done returns to the panel
+  tabs, Read More jumps the main reader and returns to the
+  tabs, and Strong's numbers inside it still open the
+  dictionary as a sheet. On iPhone it remains a sheet.
