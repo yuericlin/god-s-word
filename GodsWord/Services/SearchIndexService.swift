@@ -580,7 +580,9 @@ final class SearchIndexService {
     /// the segmenter is not asked about. Used on the
     /// query's character runs and, at index build, on
     /// every verse.
-    private static func segmentedWords(in run: String) -> [String]? {
+    private nonisolated static func segmentedWords(
+        in run: String
+    ) -> [String]? {
         let language: NLLanguage
         if run.unicodeScalars.contains(where: {
             (0x3040...0x30FF).contains($0.value)
