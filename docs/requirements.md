@@ -1767,19 +1767,43 @@ Multiple (KJV Gen 1:1-2):
   best-matching window of the run's length — the
   share of the run's characters matched as in-order
   blocks. A segmented run scores the higher of that
-  Gestalt likeness and its words' average likeness —
-  a word present anywhere in the verse scores 100%,
-  an absent word its own Gestalt likeness — so
+  Gestalt likeness, its words' length-weighted
+  likeness — the share of the run's characters the
+  verse accounts for: a word present anywhere in the
+  verse accounts for all its characters, an absent
+  word for its Gestalt likeness times its length,
+  and a word sharing no character with the verse for
+  none of them （律法下做律法 against 1 Cor 9:20,
+  which reads 作， accounts for five of six) — and
+  its longest-common-subsequence likeness, the share
+  of the run's characters appearing in the verse in
+  order, which needs no segmentation and so a coarse
+  cut cannot hide a match, while characters in the
+  wrong order do not score in full — so
   segmentation only adds: words matched out of order
   or across an inserted particle score in full, and a
   substituted character poisoning its word cannot
   drag the element below the Gestalt score. Element
   scores are averaged over the query's elements, with
-  a corrected word's likeness multiplied in. Results present in two
+  a corrected word's likeness multiplied in. The
+  likeness is then corrected by a bounded BM25
+  second-order term over every segmented piece,
+  single characters included (document frequencies
+  from the index's words table, REQ-SE-6, and for
+  single characters, which carry no postings, from a
+  substring count over the verses): normalized BM25
+  in 0...1 raises the
+  score toward 100% by at most a tenth of the
+  remaining distance and never lowers it, so verses
+  tied on likeness separate by how rare and how
+  concentrated their matched words are, and no verse
+  is pushed under a display floor by the correction. Results present in two
   sections: exact matches first, grouped by book in
   Bible order (REQ-SE-4); then fuzzy matches in their
   own section, in score order, each row showing its
-  score as a percent; a verse in the exact section is
+  score as a percent with one decimal place
+  (near-equals order by differences a whole percent
+  would hide); a verse in the exact section is
   not repeated. The sections share one paging budget —
   100 verses at a time with a Load More button for the
   next 100 and a count line (\"Showing X of Y verses in

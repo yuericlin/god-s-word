@@ -11,7 +11,7 @@
 // position, a character run by its Gestalt likeness to
 // the verse's best-matching window, and a segmented run
 // by whichever of its two likenesses — Gestalt, or its
-// words matched anywhere in the verse — is higher. The
+// words' length-weighted likeness — is higher. The
 // verse's
 // likeness score is the average of the elements'
 // likenesses. A query word the version does not contain
@@ -183,37 +183,126 @@ public enum FuzzyMatch {
     }
 
     /// One segmented run's likeness in a verse: the
-    /// higher of the run's Gestalt likeness and its
-    /// words' average likeness — a word present anywhere
-    /// in the verse scores 1, an absent word its own
-    /// Gestalt likeness to the verse's best window, and
-    /// a word sharing no character with the verse fails
-    /// the word average (the Gestalt likeness may still
-    /// carry the element). Segmentation only ever adds:
-    /// words matched out of order or across an inserted
-    /// particle score where the run's contiguity-leaning
-    /// Gestalt likeness cannot, and a substituted
-    /// character poisoning its word cannot drag the
-    /// element below the Gestalt score. Nil when neither
-    /// likeness matches at all.
+    /// highest of the run's Gestalt likeness, its
+    /// words' length-weighted likeness, and its
+    /// longest-common-subsequence likeness — the share of
+    /// the run's characters the verse accounts for. A
+    /// word present anywhere in the verse accounts for
+    /// all its characters, an absent word for its own
+    /// Gestalt likeness times its length, and a word
+    /// sharing no character with the verse for none of
+    /// them: 律法下做律法 against 1 Cor 9:20 （作， not
+    /// 做） accounts for five of its six characters.
+    /// The subsequence likeness — how many of the
+    /// run's characters appear in the verse in order,
+    /// over the run's length — needs no segmentation
+    /// at all, so a coarse cut cannot hide a match the
+    /// characters themselves make; order still counts,
+    /// so scattered characters in the wrong order do
+    /// not score in full. Segmentation only ever
+    /// adds: words matched out of order or across an
+    /// inserted particle score where the run's
+    /// contiguity-leaning Gestalt likeness cannot, and
+    /// a substituted character poisoning its word
+    /// cannot drag the element below the Gestalt
+    /// score. Nil when no likeness matches at all.
     private static func segmentedRunScore(
         _ run: String, words: [String], in loweredVerse: String
     ) -> Double? {
         let gestalt = charRunScore(run, in: loweredVerse)
         guard !words.isEmpty else { return gestalt }
-        var total = 0.0
+        var accounted = 0.0
         for word in words {
             if loweredVerse.contains(word) {
-                total += 1.0
+                accounted += Double(word.count)
             } else if let likeness = charRunScore(
                 word, in: loweredVerse) {
-                total += likeness
-            } else {
-                return gestalt
+                accounted += likeness * Double(word.count)
             }
         }
-        let wordAverage = total / Double(words.count)
-        return max(gestalt ?? 0, wordAverage)
+        let weighted = accounted / Double(run.count)
+        let subsequence = Double(longestCommonSubsequence(
+            Array(run), Array(loweredVerse)))
+            / Double(run.count)
+        let best = max(gestalt ?? 0, weighted, subsequence)
+        return best > 0 ? best : nil
+    }
+
+    /// The longest common subsequence length of two
+    /// character arrays — the most characters of `a`
+    /// that appear in `b` in order, gaps allowed.
+    /// Classic dynamic programming; runs are
+    /// query-length, so this is cheap against a verse.
+    private static func longestCommonSubsequence(
+        _ a: [Character], _ b: [Character]
+    ) -> Int {
+        guard !a.isEmpty, !b.isEmpty else { return 0 }
+        var previous = [Int](repeating: 0, count: b.count + 1)
+        var current = [Int](repeating: 0, count: b.count + 1)
+        for i in 1 ... a.count {
+            for j in 1 ... b.count {
+                current[j] = a[i - 1] == b[j - 1]
+                    ? previous[j - 1] + 1
+                    : max(previous[j], current[j - 1])
+            }
+            swap(&previous, &current)
+        }
+        return previous[b.count]
+    }
+
+    /// The second-order correction's bound (REQ-SE-3):
+    /// BM25 may raise a fuzzy score by at most this
+    /// share of the distance left to 1, and never
+    /// lowers it.
+    public static let bm25Alpha = 0.10
+
+    /// A verse's normalized BM25 for the query's
+    /// segmented words, in 0...1: the standard BM25
+    /// sum (k1 1.2, b 0.75) over the words, divided by
+    /// its theoretical maximum for the query — every
+    /// word's idf times (k1 + 1) — so the value is
+    /// comparable across queries. `terms` carries each
+    /// distinct word's inverse document frequency in
+    /// the version and its occurrence count in the
+    /// verse; lengths are character counts. Rare words
+    /// weigh more than common ones, and repeated
+    /// matches in a short verse beat scattered matches
+    /// in a long one.
+    public static func normalizedBM25(
+        terms: [(idf: Double, frequency: Int)],
+        verseLength: Int, averageVerseLength: Double
+    ) -> Double {
+        let k1 = 1.2
+        let b = 0.75
+        guard averageVerseLength > 0 else { return 0 }
+        var sum = 0.0
+        var maximum = 0.0
+        for term in terms {
+            maximum += term.idf * (k1 + 1)
+            guard term.frequency > 0 else { continue }
+            let frequency = Double(term.frequency)
+            let lengthNorm = 1 - b
+                + b * Double(verseLength) / averageVerseLength
+            sum += term.idf * frequency * (k1 + 1)
+                / (frequency + k1 * lengthNorm)
+        }
+        guard maximum > 0 else { return 0 }
+        return min(1, sum / maximum)
+    }
+
+    /// A fuzzy score corrected by normalized BM25
+    /// (REQ-SE-3): the first-order likeness raised
+    /// toward 1 by `bm25Alpha` of the remaining
+    /// distance, scaled by the BM25 value — bounded,
+    /// and never a demotion, so no verse the likeness
+    /// showed is pushed under a display floor by the
+    /// correction. It orders near-equals: verses tied
+    /// on likeness separate by how rare and how
+    /// concentrated their matched words are.
+    public static func correctedScore(
+        _ score: Double, normalizedBM25: Double
+    ) -> Double {
+        score + bm25Alpha * normalizedBM25 * (1 - score)
     }
 
     /// One character run's likeness in a verse: the
