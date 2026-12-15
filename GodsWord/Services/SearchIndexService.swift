@@ -341,6 +341,7 @@ final class SearchIndexService {
         var drivingWords: [String] = []
         var drivingRuns: [String] = []
         var segmentedWords: [String] = []
+        var segmentedPieces: [String] = []
         for element in elements {
             switch element {
             case .word(let word) where word.count >= 3:
@@ -357,10 +358,16 @@ final class SearchIndexService {
                 }
                 // Fetching by word postings uses words of
                 // two or more characters; single characters
-                // still count in the score itself.
-                for word in words where word.count >= 2
-                    && !segmentedWords.contains(word) {
-                    segmentedWords.append(word)
+                // still count in the score itself, and in
+                // the BM25 correction's statistics.
+                for word in words {
+                    if !segmentedPieces.contains(word) {
+                        segmentedPieces.append(word)
+                    }
+                    if word.count >= 2,
+                       !segmentedWords.contains(word) {
+                        segmentedWords.append(word)
+                    }
                 }
             default: break
             }
@@ -534,16 +541,20 @@ final class SearchIndexService {
         candidates = Array(candidates.prefix(Self.candidateLimit))
 
         // The BM25 second-order correction's statistics
-        // (REQ-SE-3): each segmented word's inverse
-        // document frequency from the words table's
-        // posting counts, and the version's average
-        // verse length. Single-character pieces carry
-        // no postings and take no part; the correction
-        // only orders near-equals, so the commonest
-        // pieces are the ones it can spare.
+        // (REQ-SE-3): each segmented piece's inverse
+        // document frequency — words of two or more
+        // characters from the words table's posting
+        // counts, single characters (which carry no
+        // postings) from a substring count over the
+        // verses, the same kind of scan the
+        // two-character fetch already runs — and the
+        // version's average verse length. Nothing is
+        // dropped: 律法下做律法 ranked Rom 2:12 over
+        // 1 Cor 9:20 while only 律法 weighed in; with
+        // 下 and 做 counted, 9:20 leads.
         var wordIDFs: [(word: String, idf: Double)] = []
         var averageVerseLength = 0.0
-        if !segmentedWords.isEmpty {
+        if !segmentedPieces.isEmpty {
             var verseCount = 0
             if let stmt = db.prepare("""
                 SELECT COUNT(*),
@@ -559,28 +570,48 @@ final class SearchIndexService {
                 }
                 db.finalize(stmt)
             }
-            let placeholders = segmentedWords.map { _ in "?" }
-                .joined(separator: ", ")
-            if verseCount > 0,
-               let stmt = db.prepare(
-                   "SELECT word, COUNT(*) FROM words"
-                   + " WHERE word IN (" + placeholders + ")"
-                   + " GROUP BY word") {
-                for (offset, word) in segmentedWords.enumerated() {
-                    db.bindText(stmt, Int32(offset + 1), word)
+            var frequencies: [String: Int] = [:]
+            if verseCount > 0, !segmentedWords.isEmpty {
+                let placeholders = segmentedWords.map { _ in "?" }
+                    .joined(separator: ", ")
+                if let stmt = db.prepare(
+                    "SELECT word, COUNT(*) FROM words"
+                    + " WHERE word IN (" + placeholders + ")"
+                    + " GROUP BY word") {
+                    for (offset, word)
+                        in segmentedWords.enumerated() {
+                        db.bindText(stmt, Int32(offset + 1), word)
+                    }
+                    while db.step(stmt) {
+                        if let word = db.columnText(stmt, 0) {
+                            frequencies[word] =
+                                db.columnInt(stmt, 1)
+                        }
+                    }
+                    db.finalize(stmt)
                 }
-                var frequencies: [String: Int] = [:]
-                while db.step(stmt) {
-                    if let word = db.columnText(stmt, 0) {
-                        frequencies[word] = db.columnInt(stmt, 1)
+            }
+            if verseCount > 0 {
+                for piece in segmentedPieces
+                where piece.count == 1 {
+                    if let stmt = db.prepare("""
+                        SELECT COUNT(*) FROM verses
+                        WHERE text LIKE ?
+                        """) {
+                        db.bindText(stmt, 1, "%\(piece)%")
+                        if db.step(stmt) {
+                            frequencies[piece] =
+                                db.columnInt(stmt, 0)
+                        }
+                        db.finalize(stmt)
                     }
                 }
-                db.finalize(stmt)
                 let total = Double(verseCount)
-                wordIDFs = segmentedWords.map { word in
-                    let frequency = Double(frequencies[word] ?? 0)
-                    return (word, log(1 + (total - frequency + 0.5)
-                                      / (frequency + 0.5)))
+                wordIDFs = segmentedPieces.map { piece in
+                    let frequency =
+                        Double(frequencies[piece] ?? 0)
+                    return (piece, log(1 + (total - frequency + 0.5)
+                                       / (frequency + 0.5)))
                 }
             }
         }

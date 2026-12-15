@@ -1787,9 +1787,12 @@ Multiple (KJV Gen 1:1-2):
   scores are averaged over the query's elements, with
   a corrected word's likeness multiplied in. The
   likeness is then corrected by a bounded BM25
-  second-order term over the segmented words
-  (document frequencies from the index's words table,
-  REQ-SE-6): normalized BM25 in 0...1 raises the
+  second-order term over every segmented piece,
+  single characters included (document frequencies
+  from the index's words table, REQ-SE-6, and for
+  single characters, which carry no postings, from a
+  substring count over the verses): normalized BM25
+  in 0...1 raises the
   score toward 100% by at most a tenth of the
   remaining distance and never lowers it, so verses
   tied on likeness separate by how rare and how
