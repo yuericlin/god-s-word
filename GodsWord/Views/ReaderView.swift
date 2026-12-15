@@ -15,8 +15,9 @@ let readingColumnWidth: CGFloat = 720
 
 /// Whether this device is an iPad (REQ-IP-1): the auxiliary
 /// panel is always shown there, with no toggle button and
-/// no swipe-to-collapse.
-var isPadDevice: Bool {
+/// no swipe-to-collapse. Main-actor isolated because
+/// `UIDevice.current` is; every caller is a view.
+@MainActor var isPadDevice: Bool {
     UIDevice.current.userInterfaceIdiom == .pad
 }
 
