@@ -514,7 +514,10 @@ struct BibleSearchView: View {
 
     /// One fuzzy result row: the book name, the reference
     /// link (the same treatment as the exact groups), and
-    /// the likeness as a percent.
+    /// the likeness as a percent with one decimal place —
+    /// near-equal verses (律法下做律法: twenty-four at
+    /// 84.0–84.1%) order by differences a whole percent
+    /// would hide.
     private func fuzzyRow(_ scored: BibleSearch.ScoredHit) -> some View {
         HStack(spacing: 6) {
             Text(version.bookName(overall: scored.hit.overall))
@@ -523,7 +526,7 @@ struct BibleSearchView: View {
                 [(chapter: scored.hit.chapter, verse: scored.hit.verse)],
                 overall: scored.hit.overall))
             Spacer()
-            Text("\(Int((scored.score * 100).rounded()))%")
+            Text(String(format: "%.1f%%", scored.score * 100))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

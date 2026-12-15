@@ -1801,7 +1801,9 @@ Multiple (KJV Gen 1:1-2):
   sections: exact matches first, grouped by book in
   Bible order (REQ-SE-4); then fuzzy matches in their
   own section, in score order, each row showing its
-  score as a percent; a verse in the exact section is
+  score as a percent with one decimal place
+  (near-equals order by differences a whole percent
+  would hide); a verse in the exact section is
   not repeated. The sections share one paging budget —
   100 verses at a time with a Load More button for the
   next 100 and a count line (\"Showing X of Y verses in
