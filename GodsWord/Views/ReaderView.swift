@@ -220,9 +220,10 @@ struct ReaderView: View {
             bookmarksOverlay
             }
             }
-            .offset(x: showingSettings ? 300 : 0)
-            .shadow(color: .black.opacity(showingSettings ? 0.25 : 0),
-                    radius: 12, x: -4)
+            // Overlay before offset: attached after, its tap
+            // area stayed at the un-pushed position and
+            // swallowed taps meant for the panel (gear,
+            // handle) as close-the-panel taps.
             .overlay {
                 if showingSettings {
                     Color.clear
@@ -230,6 +231,9 @@ struct ReaderView: View {
                         .onTapGesture { showingSettings = false }
                 }
             }
+            .offset(x: showingSettings ? 300 : 0)
+            .shadow(color: .black.opacity(showingSettings ? 0.25 : 0),
+                    radius: 12, x: -4)
             .animation(.easeInOut(duration: 0.25), value: showingSettings)
         }
         .animation(.easeInOut(duration: 0.25), value: showingBookmarks)
@@ -827,6 +831,15 @@ struct ReaderView: View {
         .frame(width: 300)
         .frame(maxHeight: .infinity)
         .background(.regularMaterial)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 30)
+                .onEnded { value in
+                    if value.translation.width < -50,
+                       abs(value.translation.width) > abs(value.translation.height) {
+                        showingSettings = false
+                    }
+                }
+        )
     }
 
     private var chapterKey: String {
