@@ -44,13 +44,11 @@ struct RootView: View {
     @State private var didLaunch = false
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let history {
-                    ReaderView(history: history)
-                } else {
-                    Color.clear
-                }
+        Group {
+            if let history {
+                ReaderView(history: history)
+            } else {
+                Color.clear
             }
         }
         .onAppear(perform: launch)

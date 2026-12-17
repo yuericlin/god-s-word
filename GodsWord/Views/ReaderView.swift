@@ -180,7 +180,16 @@ struct ReaderView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .leading) {
+            // Side panel behind the main view (REQ-RS-2):
+            // opening it pushes everything — navigation bar
+            // and hamburger included — right by the panel's
+            // width instead of overlapping it.
+            if showingSettings {
+                settingsDrawer
+            }
+            NavigationStack {
+            ZStack {
             Group {
                 if sideBySide {
                     HStack(spacing: 0) {
@@ -209,6 +218,19 @@ struct ReaderView: View {
             // outside their layout stack, so showing or hiding
             // it never resizes either view (REQ-BP-7).
             bookmarksOverlay
+            }
+            }
+            .offset(x: showingSettings ? 300 : 0)
+            .shadow(color: .black.opacity(showingSettings ? 0.25 : 0),
+                    radius: 12, x: -4)
+            .overlay {
+                if showingSettings {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { showingSettings = false }
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: showingSettings)
         }
         .animation(.easeInOut(duration: 0.25), value: showingBookmarks)
         // The swipe guard (EdgeNavigation) is permanent; the
@@ -518,25 +540,8 @@ struct ReaderView: View {
 
     private var readerContent: some View {
         ZStack(alignment: .leading) {
-            // Side panel behind the reader (REQ-RS-2): opening
-            // it pushes the reader right by the panel's width
-            // instead of overlapping it.
-            if showingSettings {
-                settingsDrawer
-            }
             chapterPane
-                .offset(x: showingSettings ? 300 : 0)
-                .shadow(color: .black.opacity(showingSettings ? 0.25 : 0),
-                        radius: 12, x: -4)
-                .overlay {
-                    if showingSettings {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture { showingSettings = false }
-                    }
-                }
             ribbonsOverlay
-                .offset(x: showingSettings ? 300 : 0)
         }
         .animation(.easeInOut(duration: 0.25), value: showingSettings)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { readerFrame = $0 }
@@ -794,8 +799,9 @@ struct ReaderView: View {
                         showingSettings = false
                         showingFullSettings = true
                     } label: {
-                        Label("Settings", systemImage: "gear")
+                        Image(systemName: "gear")
                     }
+                    .accessibilityLabel("Settings")
                 }
                 ReadingSettingsView(showStrongsOption: history.version.supportsStrongs)
                 Spacer()
