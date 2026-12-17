@@ -23,7 +23,6 @@ let readingColumnWidth: CGFloat = 720
 
 struct ReaderView: View {
     let history: ReadingHistory
-    @Binding var path: NavigationPath
 
     @Environment(\.moduleStore) private var store
     @EnvironmentObject private var personalData: PersonalData
@@ -39,6 +38,7 @@ struct ReaderView: View {
     @State private var loadError: String?
     @State private var showingSettings = false
     @State private var showingFullSettings = false
+    @State private var showingAddBible = false
     @State private var showingSearch = false
     @State private var searchSession = SearchSession()
 
@@ -544,6 +544,11 @@ struct ReaderView: View {
             showingBookmarks = true
         })
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showingFullSettings = true } label: {
+                    Label("Settings", systemImage: "gear")
+                }
+            }
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
                     Menu {
@@ -615,12 +620,37 @@ struct ReaderView: View {
         .onDisappear { dwellTask?.cancel() }
         .sheet(isPresented: $showingFullSettings, onDismiss: {
             // Downloads and deletions inside Settings change the
-            // library; the version picker reads the snapshot taken
-            // when the reader appeared, so take a fresh one.
+            // installed versions; the version picker reads the
+            // snapshot taken when the reader appeared, so take
+            // a fresh one. If every version was deleted, Add
+            // Bible opens, as on first run (REQ-LG-1); if the
+            // version being read was deleted, the reader
+            // switches to a remaining one.
             availableVersions = allLibraryVersions()
+            if availableVersions.isEmpty {
+                showingAddBible = true
+            } else if !availableVersions.contains(where: { $0.id == history.version.id }) {
+                history.version = availableVersions[0]
+                if history.chapter > history.chapterCount {
+                    history.chapter = max(history.chapterCount, 1)
+                }
+            }
             adoptReimportedVersion()
         }) {
             SettingsView(history: history, onClose: { showingFullSettings = false })
+        }
+        .sheet(isPresented: $showingAddBible, onDismiss: {
+            availableVersions = allLibraryVersions()
+            if let first = availableVersions.first,
+               !availableVersions.contains(where: { $0.id == history.version.id }) {
+                history.version = first
+                history.testament = 1
+                history.book = 1
+                history.chapter = 1
+            }
+        }) {
+            RepositoryView(requireInstalledVersion: true)
+                .interactiveDismissDisabled()
         }
         .sheet(isPresented: $showingSearch) {
             BibleSearchView(history: history, session: searchSession)
@@ -740,7 +770,8 @@ struct ReaderView: View {
         }
     }
 
-    /// Slide-in settings panel with reading options and a link to full settings.
+    /// Slide-in settings panel with reading options. Full
+    /// settings open from the gear button (REQ-LG-1).
     /// Closes with the X button, a tap outside, or a left-drag on the edge handle.
     /// (The close drag lives only on the handle so it never fights the toggle.)
     private var settingsDrawer: some View {
@@ -756,10 +787,6 @@ struct ReaderView: View {
                 }
                 ReadingSettingsView(showStrongsOption: history.version.supportsStrongs)
                 Spacer()
-                Button("More Settings…") {
-                    showingSettings = false
-                    showingFullSettings = true
-                }
             }
             .padding()
             .frame(width: 288)
@@ -788,7 +815,7 @@ struct ReaderView: View {
         "\(history.version.id)-\(history.testament)-\(history.book)-\(history.chapter)"
     }
 
-    /// All versions known to the library (downloaded + private imports).
+    /// All installed versions (downloaded + private imports).
     private func allLibraryVersions() -> [BibleVersion] {
         BibleVersion.allInstalled(in: store)
     }
@@ -851,8 +878,7 @@ struct ReaderView: View {
         } else {
             // Land on the previous book's last chapter; a probe
             // history reads that book's chapter count for the
-            // current version (the pattern LibraryView uses when
-            // it builds a reading in another book).
+            // current version.
             let probe = ReadingHistory(version: history.version,
                                        testament: adjacent.testament,
                                        book: adjacent.book, chapter: 1)

@@ -4,6 +4,11 @@ import SwiftUI
 import SwordReader
 
 struct RepositoryView: View {
+    /// First run (REQ-LG-1): Done stays disabled until at
+    /// least one Bible version is installed, so the user
+    /// cannot land in an empty reader.
+    var requireInstalledVersion = false
+
     @Environment(\.moduleStore) private var store
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var personalData: PersonalData
@@ -88,9 +93,7 @@ struct RepositoryView: View {
                         if repositorySources.count > 1 {
                             sourcePicker
                         }
-                        if !personalData.interestedLanguages.isEmpty {
-                            LanguageFilterNote(languages: personalData.interestedLanguages)
-                        }
+                        LanguageFilterNote(languages: personalData.interestedLanguages)
                         if filtered.isEmpty {
                             ContentUnavailableView("Nothing to show", systemImage: "book.closed",
                                                    description: Text(personalData.interestedLanguages.isEmpty ? "This source has no versions the app can open." : "No versions in your languages from this source."))
@@ -118,8 +121,9 @@ struct RepositoryView: View {
             // changed or cleared from the empty state (REQ-SRC-6).
             .searchable(text: $query, prompt: "Search versions")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .disabled(requireInstalledVersion && installedIDs.isEmpty)
                 }
             }
         }
@@ -624,18 +628,34 @@ struct DictionaryRepositoryView: View {
     }
 }
 
-/// Shown above a download list while the language filter is active
-/// (REQ-LG-1), so a short or empty list is never a mystery.
+/// Shown above a download list (REQ-LG-1), so a short or
+/// empty list is never a mystery: the languages in effect,
+/// or all of them when none are chosen. Tapping opens
+/// Select Languages directly; its Done dismisses only
+/// that dialog and returns here, list re-filtered.
 struct LanguageFilterNote: View {
     let languages: [String]
+    @State private var showingLanguages = false
 
     var body: some View {
-        Text("Showing only: \(languages.map { languageDisplayName(forPrimaryCode: $0) }.joined(separator: ", ")). Change in Settings › Languages.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
-            .padding(.vertical, 4)
+        Button {
+            showingLanguages = true
+        } label: {
+            Text(languages.isEmpty
+                 ? "Showing all languages. Change in Settings › Languages."
+                 : "Showing only: \(languages.map { languageDisplayName(forPrimaryCode: $0) }.joined(separator: ", ")). Change in Settings › Languages.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $showingLanguages) {
+            LanguageCatalogView()
+                .environment(\.closeSettings, nil)
+        }
     }
 }
 
