@@ -27,22 +27,6 @@ extension EnvironmentValues {
 }
 
 
-/// One source section in a version list: its versions
-/// grouped by language (REQ-LG-3). Shared by the Current
-/// Version and Compare pickers.
-struct SourceGroup: Identifiable {
-    let source: BibleSource
-    var id: String { source.id }
-    let languages: [LanguageGroup]
-}
-
-/// One language's versions, alphabetically sorted.
-struct LanguageGroup: Identifiable {
-    let id: String          // language code
-    let title: String       // "English" / "中文" / …
-    let versions: [BibleVersion]
-}
-
 struct SettingsView: View {
     /// The live reading, when Settings is opened over the
     /// reader; the Current version
@@ -552,7 +536,7 @@ struct ShareSheet: UIViewControllerRepresentable {
 }
 
 /// One source section on the Current Version page: its versions
-/// grouped by language — the Library's grouping (REQ-LG-3).
+/// grouped by language (REQ-LG-3).
 private struct SourceGroup: Identifiable {
     let source: BibleSource
     var id: String { source.id }
@@ -568,7 +552,7 @@ private struct LanguageGroup: Identifiable {
 
 /// Settings > Bible version > Current version (REQ-LG-3): pick
 /// the version being read from the installed versions, grouped
-/// by source and language like the Library, or download a new
+/// by source and language, or download a new
 /// one. The list refreshes when the download page closes and
 /// after an import.
 struct CurrentVersionPicker: View {

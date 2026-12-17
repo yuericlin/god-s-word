@@ -22,7 +22,8 @@ struct RepositoryView: View {
     @State private var installedIDs: Set<String> = []
     @State private var selectedSourceID: String
 
-    init() {
+    init(requireInstalledVersion: Bool = false) {
+        self.requireInstalledVersion = requireInstalledVersion
         // Open with the default source from Settings (REQ-SRC-2).
         _selectedSourceID = State(initialValue: BibleSourceStore.shared.defaultSourceID)
     }
