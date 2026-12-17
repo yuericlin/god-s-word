@@ -667,7 +667,7 @@ Multiple (KJV Gen 1:1-2):
   highlighted.
 - **REQ-PK-4:** The reader's top title shows the book name with the chapter
   number ("Genesis 1").
-- **REQ-PK-5:** Picking a Bible version in the library keeps the book and
+- **REQ-PK-5:** Picking a Bible version keeps the book and
   chapter being read; the chapter is clamped to the new version's range. The
   first pick, or a version that lacks the current book, starts at Genesis 1.
 
@@ -678,7 +678,9 @@ Multiple (KJV Gen 1:1-2):
 - **REQ-RS-1:** 'Verse by verse' toggle in Settings > Reading (default OFF).
   Persisted in UserDefaults and Drive backup.
 - **REQ-RS-2:** The settings drawer is opened by left-edge swipe (reader only).
-  No gear button (removed at user's word: "I don't like the button").
+  A gear button at the reader's top-left opens full Settings
+  (Dec 17, 2026, with the Library's removal, REQ-LG-5; the
+  drawer has no "More Settings…" link).
 - **REQ-RS-3:** The drawer close drag is scoped to the handle only, so it never
   swallows toggle drags.
 - **REQ-RS-4:** The Strong's numbers toggle appears only when the version
@@ -868,7 +870,7 @@ Multiple (KJV Gen 1:1-2):
 - **REQ-CM-3:** If the Compare versions setting is empty (or never set), the
   panel shows only the current version.
 - **REQ-CM-4:** Otherwise it shows the chosen versions union the current
-  version: the current version first, then the chosen ones in library order
+  version: the current version first, then the chosen ones in list order
   (the order of the version picker, not the order they were ticked). The
   current version is never shown twice.
 - **REQ-CM-5:** A chosen version that is no longer installed is skipped.
@@ -932,7 +934,7 @@ Multiple (KJV Gen 1:1-2):
   zText `.bzv/.bzs/.bzz` layout, so `SwordModule` reads it unmodified).
   ThML commentaries (e.g. TSK) are not renderable yet. Commentaries are
   downloadable in the Repository (badged "Commentary") and never appear
-  in the Bible version lists (Library, version picker, Compare).
+  in the Bible version lists (version picker, Compare).
 - **REQ-AP-5:** A commentary stores one entry covering a run of verses
   by repeating the same text at each verse it covers. The Chapter scope
   collapses those consecutive duplicates into verse-range entries
@@ -1172,7 +1174,7 @@ Multiple (KJV Gen 1:1-2):
   page. It lists every source, lets the user pick the default
   download source (persisted; the download pages open with it, and
   changing the source there updates the default), and manages custom
-  sources with the same editor as the Library.
+  sources with the source editor.
 - **REQ-SRC-3:** The Sources page has an "Update Public Sources"
   button that downloads `public-sources.json` from the project
   repository and replaces the public preset list by id, showing when
@@ -1226,9 +1228,12 @@ Multiple (KJV Gen 1:1-2):
   by primary subtag, case-insensitive (`zh` covers `zh`, `zh-Hans`,
   and `zh-Hant` modules; `ModuleInfo.isInLanguages`), and a module
   with no declared language passes only the empty filter. An
-  active filter is announced above the list ("Showing only: …"),
-  and a list emptied by the filter says so instead of showing a
-  blank page.
+  active filter is announced above the list ("Showing only: …";
+  with no filter, "Showing all languages. Change in Settings ›
+  Languages."), and a list emptied by the filter says so instead
+  of showing a blank page. The announcement is tappable: it
+  opens Select Languages directly, whose Done dismisses only
+  that dialog and returns to the download list, re-filtered.
 - **REQ-LG-2:** The language choices are derived from the catalogs
   of all repository sources: each language shows how many
   downloadable modules (Bibles, commentaries, and dictionaries)
@@ -1243,7 +1248,7 @@ Multiple (KJV Gen 1:1-2):
   Commentary option (REQ-AP-6): its row shows the ID of the
   version being read (else the saved last reading's), and its
   page lists the installed versions (downloaded modules plus
-  private imports) grouped as the Library groups them — a
+  private imports) grouped by source and language — a
   section per source (header: the source's name and, for
   repositories, its URL), language subgroups within, versions
   sorted by display name with the ID under the name — with the
@@ -1254,13 +1259,15 @@ Multiple (KJV Gen 1:1-2):
   last reading so the next book opened uses it. A **Download a
   New Version…** button opens the Add Bible page
   (`RepositoryView`), and the list refreshes when it closes.
-  Each local source's section ends with the Library's
+  Each local source's section ends with an
   **Import a private Bible…** row: it opens a file picker for
   `.json`/`.json.gz`, validates the file and saves it into
-  that source exactly as the Library's import does, with the
-  same "Import failed" alerts, and the list refreshes so the
-  imported version appears on this page. Swipe-to-delete and
-  source editing stay Library-only.
+  that source, with "Import failed" alerts, and the list
+  refreshes so the imported version appears on this page.
+  Swiping a version deletes it; deleting the version being
+  read switches the reader to a remaining version when
+  Settings closes, or opens Add Bible when none remains
+  (REQ-LG-5). Source editing stays in Settings > Sources.
 - **REQ-LG-4:** The Languages page works like the version
   pickers (REQ-LG-3): it opens on the current selection only
   and fetches nothing — a **Selected** list ("All languages"
@@ -1272,6 +1279,18 @@ Multiple (KJV Gen 1:1-2):
   own sheet with a Done button, like the Add Bible page;
   unselecting therefore never requires scrolling the full
   list on the settings page itself.
+- **REQ-LG-5:** There is no Library screen (removed Dec 17,
+  2026, with the book list and chapter grid drill-down): the
+  app launches into the reader at the last reading, gear
+  top-left for Settings. With no Bible installed — first run,
+  or every version deleted — the Add Bible page opens instead
+  (Done top-right, disabled until at least one version
+  exists, not swipe-dismissible); when several versions were
+  downloaded there, Current Version follows so the user picks
+  what to read first, and exactly one goes straight to the
+  reader. Book/chapter picking is the reader title's sheet
+  (REQ-PK-1); version picking is the title menu and Current
+  Version (REQ-LG-3).
 - **REQ-DC-1:** Dictionaries (lexicon modules) are a third
   downloadable module type, with an "Add Dictionary" page mirroring
   Add Commentary (source picker, search, license line, progress
@@ -1283,7 +1302,7 @@ Multiple (KJV Gen 1:1-2):
   StrongsHebrew declares none). On CrossWire that is 50 of 52
   dictionaries, including Easton, ISBE, Nave, Webster's, and the
   Strong's lexicons in many languages. Installed dictionaries
-  never appear in the library's version lists.
+  never appear in the version lists.
 - **REQ-DC-2:** Settings > Auxiliary > Dictionary chooses the dictionary
   Strong's definitions come from, separately for Hebrew ("H")
   and Greek ("G") keys, from the installed dictionaries. The

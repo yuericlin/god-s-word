@@ -28,8 +28,8 @@ extension EnvironmentValues {
 
 
 struct SettingsView: View {
-    /// The live reading, when Settings is opened over the reader
-    /// or over the Library's current book; the Current version
+    /// The live reading, when Settings is opened over the
+    /// reader; the Current version
     /// option (REQ-LG-3) switches it in place. Nil on a fresh
     /// launch, where the option works on the saved last reading.
     var history: ReadingHistory? = nil
@@ -536,7 +536,7 @@ struct ShareSheet: UIViewControllerRepresentable {
 }
 
 /// One source section on the Current Version page: its versions
-/// grouped by language — the Library's grouping (REQ-LG-3).
+/// grouped by language (REQ-LG-3).
 private struct SourceGroup: Identifiable {
     let source: BibleSource
     var id: String { source.id }
@@ -552,7 +552,7 @@ private struct LanguageGroup: Identifiable {
 
 /// Settings > Bible version > Current version (REQ-LG-3): pick
 /// the version being read from the installed versions, grouped
-/// by source and language like the Library, or download a new
+/// by source and language, or download a new
 /// one. The list refreshes when the download page closes and
 /// after an import.
 struct CurrentVersionPicker: View {
@@ -602,7 +602,7 @@ struct CurrentVersionPicker: View {
             Section {
                 Button("Download a New Version…") { showingDownload = true }
             } footer: {
-                Text("New versions download from the Add Bible page, the same repositories the Library uses.")
+                Text("New versions download from the Add Bible page.")
             }
         }
         .navigationTitle("Current Version")
@@ -658,8 +658,8 @@ struct CurrentVersionPicker: View {
         }
     }
 
-    /// Rebuild the source groups the way the Library does
-    /// (REQ-LG-3): repository sources contribute their downloaded
+    /// Rebuild the source groups (REQ-LG-3): repository
+    /// sources contribute their downloaded
     /// modules, local sources their private Bibles.
     private func refresh() {
         let sourceStore = BibleSourceStore.shared
@@ -703,9 +703,8 @@ struct CurrentVersionPicker: View {
         return SourceGroup(source: source, languages: langs)
     }
 
-    /// Source section header: name, and the public base URL when
-    /// there is one — the Library's header without its edit
-    /// button (source editing stays in the Library and Sources).
+    /// Source section header: name, and the public base URL
+    /// when there is one (source editing stays in Sources).
     private func sourceHeader(_ source: BibleSource) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(source.name)
@@ -718,9 +717,10 @@ struct CurrentVersionPicker: View {
         }
     }
 
-    /// A version row as the Library shows it — display name over
-    /// ID, checkmarked when it is the version being read — except
-    /// that tapping picks it as the current version.
+    /// A version row — display name over ID, checkmarked
+    /// when it is the version being read. Tapping picks it
+    /// as the current version; swiping deletes it
+    /// (REQ-LG-3).
     private func versionRow(_ version: BibleVersion) -> some View {
         Button {
             pick(version)
@@ -738,6 +738,36 @@ struct CurrentVersionPicker: View {
             }
             .contentShape(Rectangle())
         }
+        .swipeActions {
+            Button(role: .destructive) {
+                delete(version)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+    }
+
+    /// Deletes an installed version. Deleting the version
+    /// being read is handled by the reader when Settings
+    /// closes: it switches to a remaining version, or opens
+    /// Add Bible when none remains (REQ-LG-1).
+    private func delete(_ version: BibleVersion) {
+        switch version {
+        case .sword(let mod):
+            try? store.delete(mod.id)
+            Task { await ModuleLoader.shared.evict(mod.id) }
+        case .private(let bible):
+            for source in BibleSourceStore.shared.allSources where source.isLocal {
+                guard let dir = source.resolvedFolder else { continue }
+                let scoped = source.needsSecurityScope && dir.startAccessingSecurityScopedResource()
+                for ext in ["json", "json.gz"] {
+                    try? FileManager.default.removeItem(
+                        at: dir.appendingPathComponent("\(bible.id).\(ext)"))
+                }
+                if scoped { dir.stopAccessingSecurityScopedResource() }
+            }
+        }
+        refresh()
     }
 
     /// Import a private Bible JSON (.json or .json.gz) into a local source's folder.
