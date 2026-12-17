@@ -180,7 +180,16 @@ struct ReaderView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .leading) {
+            // Side panel behind the main view (REQ-RS-2):
+            // opening it pushes everything — navigation bar
+            // and hamburger included — right by the panel's
+            // width instead of overlapping it.
+            if showingSettings {
+                settingsDrawer
+            }
+            NavigationStack {
+            ZStack {
             Group {
                 if sideBySide {
                     HStack(spacing: 0) {
@@ -209,6 +218,23 @@ struct ReaderView: View {
             // outside their layout stack, so showing or hiding
             // it never resizes either view (REQ-BP-7).
             bookmarksOverlay
+            }
+            }
+            // Overlay before offset: attached after, its tap
+            // area stayed at the un-pushed position and
+            // swallowed taps meant for the panel (gear,
+            // handle) as close-the-panel taps.
+            .overlay {
+                if showingSettings {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { showingSettings = false }
+                }
+            }
+            .offset(x: showingSettings ? 300 : 0)
+            .shadow(color: .black.opacity(showingSettings ? 0.25 : 0),
+                    radius: 12, x: -4)
+            .animation(.easeInOut(duration: 0.25), value: showingSettings)
         }
         .animation(.easeInOut(duration: 0.25), value: showingBookmarks)
         // The swipe guard (EdgeNavigation) is permanent; the
@@ -516,22 +542,10 @@ struct ReaderView: View {
         }
     }
 
-    /// Slide-in settings drawer, opened with a left-edge swipe.
-    @ViewBuilder private var settingsOverlay: some View {
-        if showingSettings {
-            Color.black.opacity(0.25)
-                .ignoresSafeArea()
-                .onTapGesture { showingSettings = false }
-            settingsDrawer
-                .transition(.move(edge: .leading))
-        }
-    }
-
     private var readerContent: some View {
         ZStack(alignment: .leading) {
             chapterPane
             ribbonsOverlay
-            settingsOverlay
         }
         .animation(.easeInOut(duration: 0.25), value: showingSettings)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { readerFrame = $0 }
@@ -545,8 +559,12 @@ struct ReaderView: View {
         })
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { showingFullSettings = true } label: {
-                    Label("Settings", systemImage: "gear")
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        showingSettings.toggle()
+                    }
+                } label: {
+                    Label("Settings", systemImage: "line.3.horizontal")
                 }
             }
             ToolbarItem(placement: .principal) {
@@ -770,9 +788,10 @@ struct ReaderView: View {
         }
     }
 
-    /// Slide-in settings panel with reading options. Full
-    /// settings open from the gear button (REQ-LG-1).
-    /// Closes with the X button, a tap outside, or a left-drag on the edge handle.
+    /// Side panel with reading options, revealed behind the
+    /// reader (REQ-RS-2). The gear at its top-right opens
+    /// full Settings. Closes with the hamburger, a tap on
+    /// the pushed reader, or a left-drag on the edge handle.
     /// (The close drag lives only on the handle so it never fights the toggle.)
     private var settingsDrawer: some View {
         HStack(spacing: 0) {
@@ -780,10 +799,13 @@ struct ReaderView: View {
                 HStack {
                     Text("Settings").font(.headline)
                     Spacer()
-                    Button { showingSettings = false } label: {
-                        Image(systemName: "xmark")
-                            .foregroundStyle(.secondary)
+                    Button {
+                        showingSettings = false
+                        showingFullSettings = true
+                    } label: {
+                        Image(systemName: "gear")
                     }
+                    .accessibilityLabel("Settings")
                 }
                 ReadingSettingsView(showStrongsOption: history.version.supportsStrongs)
                 Spacer()
@@ -809,6 +831,15 @@ struct ReaderView: View {
         .frame(width: 300)
         .frame(maxHeight: .infinity)
         .background(.regularMaterial)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 30)
+                .onEnded { value in
+                    if value.translation.width < -50,
+                       abs(value.translation.width) > abs(value.translation.height) {
+                        showingSettings = false
+                    }
+                }
+        )
     }
 
     private var chapterKey: String {

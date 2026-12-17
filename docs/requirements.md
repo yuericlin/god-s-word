@@ -677,10 +677,13 @@ Multiple (KJV Gen 1:1-2):
 
 - **REQ-RS-1:** 'Verse by verse' toggle in Settings > Reading (default OFF).
   Persisted in UserDefaults and Drive backup.
-- **REQ-RS-2:** The settings drawer is opened by left-edge swipe (reader only).
-  A gear button at the reader's top-left opens full Settings
-  (Dec 17, 2026, with the Library's removal, REQ-LG-5; the
-  drawer has no "More Settings…" link).
+- **REQ-RS-2:** The settings side panel is opened by the
+  hamburger button at the reader's top-left or a left-edge
+  swipe (reader only). It sits behind the reader at its
+  300pt width: opening pushes the reader right instead of
+  overlapping it (Dec 17, 2026). The gear at the panel's
+  top-right opens full Settings; tapping the pushed reader
+  or the hamburger again closes the panel.
 - **REQ-RS-3:** The drawer close drag is scoped to the handle only, so it never
   swallows toggle drags.
 - **REQ-RS-4:** The Strong's numbers toggle appears only when the version
