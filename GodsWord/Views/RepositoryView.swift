@@ -657,18 +657,16 @@ struct LanguageFilterNote: View {
         }
     }
 
-    /// The languages themselves are blue, marking the line
-    /// as a button; the rest stays secondary.
+    /// The last word, "Languages", is blue, marking the
+    /// line as a button; the rest stays secondary.
     private var noteText: AttributedString {
         var text = AttributedString(languages.isEmpty
-            ? "Showing " : "Showing only: ")
-        var names = AttributedString(languages.isEmpty
-            ? "all languages"
-            : languages.map { languageDisplayName(forPrimaryCode: $0) }
-                .joined(separator: ", "))
-        names.foregroundColor = .accentColor
-        text += names
-        text += AttributedString(". Change in Settings › Languages.")
+            ? "Showing all languages. Change in Settings › "
+            : "Showing only: \(languages.map { languageDisplayName(forPrimaryCode: $0) }.joined(separator: ", ")). Change in Settings › ")
+        var word = AttributedString("Languages")
+        word.foregroundColor = .accentColor
+        text += word
+        text += AttributedString(".")
         return text
     }
 }
