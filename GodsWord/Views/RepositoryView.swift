@@ -642,9 +642,7 @@ struct LanguageFilterNote: View {
         Button {
             showingLanguages = true
         } label: {
-            Text(languages.isEmpty
-                 ? "Showing all languages. Change in Settings › Languages."
-                 : "Showing only: \(languages.map { languageDisplayName(forPrimaryCode: $0) }.joined(separator: ", ")). Change in Settings › Languages.")
+            Text(noteText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -657,6 +655,21 @@ struct LanguageFilterNote: View {
             LanguageCatalogView()
                 .environment(\.closeSettings, nil)
         }
+    }
+
+    /// The languages themselves are blue, marking the line
+    /// as a button; the rest stays secondary.
+    private var noteText: AttributedString {
+        var text = AttributedString(languages.isEmpty
+            ? "Showing " : "Showing only: ")
+        var names = AttributedString(languages.isEmpty
+            ? "all languages"
+            : languages.map { languageDisplayName(forPrimaryCode: $0) }
+                .joined(separator: ", "))
+        names.foregroundColor = .accentColor
+        text += names
+        text += AttributedString(". Change in Settings › Languages.")
+        return text
     }
 }
 
