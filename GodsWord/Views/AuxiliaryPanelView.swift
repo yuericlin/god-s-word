@@ -2408,6 +2408,7 @@ struct ReferenceChapterView: View {
                                                 headingRow(heading)
                                             }
                                             Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
+                                                .textSelection(.enabled)
                                                 .id(v.verse)
                                                 .font(.system(size: personalData.fontSize, design: .serif))
                                                 .lineSpacing(6)
@@ -2421,6 +2422,7 @@ struct ReferenceChapterView: View {
                                                 headingRow(heading)
                                             }
                                             Text(attributedVerse(number: v.verse, text: v.text))
+                                                .textSelection(.enabled)
                                                 .id(v.verse)
                                                 .font(.system(size: personalData.fontSize, design: .serif))
                                                 .lineSpacing(6)
@@ -2441,6 +2443,7 @@ struct ReferenceChapterView: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             Text(useStrongs ? attributedParagraphTokens() : attributedParagraph())
+                                .textSelection(.enabled)
                                 .font(.system(size: personalData.fontSize, design: .serif))
                                 .lineSpacing(6)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2903,6 +2906,7 @@ private struct ParallelChapterView: View {
                                     headingRow(heading)
                                 }
                                 Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
+                                    .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
                                                     enabled: sync != nil)
@@ -2918,6 +2922,7 @@ private struct ParallelChapterView: View {
                                     headingRow(heading)
                                 }
                                 Text(attributedVerse(number: v.verse, text: v.text))
+                                    .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
                                                     enabled: sync != nil)
@@ -2947,6 +2952,7 @@ private struct ParallelChapterView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 Text(useStrongs ? attributedParagraphTokens() : attributedParagraph())
+                    .textSelection(.enabled)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
