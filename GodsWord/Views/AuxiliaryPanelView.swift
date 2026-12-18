@@ -2385,8 +2385,6 @@ struct ReferenceChapterView: View {
         "\(version.bookName(overall: target.overallBook)) \(target.chapter)"
     }
 
-            .joined(separator: personalData.verseByVerse ? "\n" : " ")
-    }
 
     private func close() {
         if let onClose {
