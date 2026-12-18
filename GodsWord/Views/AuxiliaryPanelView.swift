@@ -1139,7 +1139,7 @@ struct AuxiliaryPanelView: View {
             Text(legacy)
                 .font(.system(size: personalData.fontSize, design: .serif))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
+                .selectTextMenu()
             HStack {
                 Button("Move to Chapter Note") {
                     personalData.setChapterNote(
@@ -1338,10 +1338,10 @@ struct AuxiliaryPanelView: View {
                 Text(entry.text)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
+                    .selectTextMenu()
             }
         }
-        .textSelection(.enabled)
+        .selectTextMenu()
     }
 
     private func hasReference(_ segment: ScriptureReferences.Segment) -> Bool {
@@ -2473,7 +2473,7 @@ struct ReferenceChapterView: View {
                     }
                 }
             }
-            .textSelection(.enabled)
+            .selectTextMenu()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2858,7 +2858,7 @@ private struct ParallelChapterView: View {
                 paragraphMode
             }
         }
-        .textSelection(.enabled)
+        .selectTextMenu()
         .task(id: loadKey) {
             // Verses load last: everything the renderers read
             // must already be in place when they arrive.
@@ -3376,5 +3376,31 @@ private struct ParallelSettingsSheet: View {
                 }
             }
         }
+    }
+}
+
+/// Muse flow (REQ-RS-9): long-press menu offers Select
+/// Text; choosing it turns selection on for the same
+/// SwiftUI text and the menu steps aside.
+struct SelectTextMenu: ViewModifier {
+    @State private var selecting = false
+
+    func body(content: Content) -> some View {
+        if selecting {
+            content.textSelection(.enabled)
+        } else {
+            content.contextMenu {
+                Button { selecting = true } label: {
+                    Label("Select Text", systemImage: "text.cursor")
+                        .foregroundStyle(.blue)
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    func selectTextMenu() -> some View {
+        modifier(SelectTextMenu())
     }
 }
