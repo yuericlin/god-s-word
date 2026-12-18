@@ -688,10 +688,11 @@ Multiple (KJV Gen 1:1-2):
   main view (with Add Note / Assign Bookmark) and in the
   auxiliary panel's parallel, commentary, and reference
   chapter views: it switches that page in place to
-  selectable text — long-press brings up the standard iOS
-  selection bar (Copy / Select All / Look Up) at the press
-  point, drag handles select any partial verse, and a
-  floating close pill leaves the mode (Dec 18, 2026).
+  selectable text with the same rendering — handles and
+  the standard iOS selection bar (Copy / Select All /
+  Look Up) appear immediately, drag handles select any
+  partial verse, and tapping with no selection leaves the
+  mode; no exit button (Dec 18, 2026).
   Tap-to-select whole verses is unchanged.
 - **REQ-RS-3:** The drawer close drag is scoped to the handle only, so it never
   swallows toggle drags.

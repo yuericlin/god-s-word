@@ -257,13 +257,11 @@ struct ReaderView: View {
     /// The chapter itself: the load error, or the scrolling text.
     @ViewBuilder private var chapterPane: some View {
         if showingSelectText {
-            ZStack(alignment: .bottom) {
-                SelectableTextView(
-                    text: verses.map { "\($0.verse) \($0.text)" }
-                        .joined(separator: personalData.verseByVerse ? "\n" : " "),
-                    fontSize: personalData.fontSize)
-                SelectionClosePill { showingSelectText = false }
-                    .padding(.bottom, 12)
+            SelectableTextView(
+                attributed: useStrongs ? attributedParagraphTokens()
+                                       : attributedParagraph(),
+                fontSize: personalData.fontSize) {
+                showingSelectText = false
             }
         } else if let loadError {
             ContentUnavailableView("Couldn't open chapter", systemImage: "exclamationmark.triangle",

@@ -1341,7 +1341,7 @@ struct AuxiliaryPanelView: View {
                     .textSelection(.enabled)
             }
         }
-        .selectTextMenu(text: entry.text)
+        .selectTextMenu(attributed: segments.map { attributedCommentary($0) } ?? AttributedString(entry.text))
     }
 
     private func hasReference(_ segment: ScriptureReferences.Segment) -> Bool {
@@ -2385,8 +2385,6 @@ struct ReferenceChapterView: View {
         "\(version.bookName(overall: target.overallBook)) \(target.chapter)"
     }
 
-    private var plainText: String {
-        verses.map { "\($0.verse) \($0.text)" }
             .joined(separator: personalData.verseByVerse ? "\n" : " ")
     }
 
@@ -2477,7 +2475,7 @@ struct ReferenceChapterView: View {
                     }
                 }
             }
-            .selectTextMenu(text: plainText)
+            .selectTextMenu(attributed: useStrongs ? attributedParagraphTokens() : attributedParagraph())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2863,8 +2861,7 @@ private struct ParallelChapterView: View {
             }
         }
         .selectTextMenu(
-            text: verses.map { "\($0.verse) \($0.text)" }
-                .joined(separator: personalData.verseByVerse ? "\n" : " "))
+            attributed: useStrongs ? attributedParagraphTokens() : attributedParagraph())
         .task(id: loadKey) {
             // Verses load last: everything the renderers read
             // must already be in place when they arrive.
@@ -3385,13 +3382,33 @@ private struct ParallelSettingsSheet: View {
     }
 }
 
-/// In-place selectable text for arbitrary partial
-/// selection (REQ-RS-9): a non-editable text view, so
-/// long-press brings up the standard iOS selection bar
-/// (Copy / Select All / Look Up) at the press point.
+/// In-place selectable layer carrying the surface's own
+/// attributed rendering (REQ-RS-9): choosing Select Text
+/// swaps it in, selects the first word, and shows the
+/// standard iOS selection bar with handles immediately.
+/// Tapping with no selection leaves the mode — no exit
+/// button.
 struct SelectableTextView: UIViewRepresentable {
-    let text: String
+    let attributed: AttributedString
     let fontSize: CGFloat
+    let onExit: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onExit: onExit) }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let onExit: () -> Void
+        init(onExit: @escaping () -> Void) { self.onExit = onExit }
+
+        @objc func tapped(_ gesture: UITapGestureRecognizer) {
+            guard let view = gesture.view as? UITextView,
+                  view.selectedRange.length == 0 else { return }
+            onExit()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer)
+            -> Bool { true }
+    }
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -3400,39 +3417,51 @@ struct SelectableTextView: UIViewRepresentable {
         view.backgroundColor = .clear
         view.textContainerInset = UIEdgeInsets(top: 16, left: 12,
                                                bottom: 16, right: 12)
+        let tap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.tapped(_:)))
+        tap.delegate = context.coordinator
+        tap.cancelsTouchesInView = false
+        view.addGestureRecognizer(tap)
+        DispatchQueue.main.async {
+            view.becomeFirstResponder()
+            let text = view.text ?? ""
+            if let range = text.rangeOfCharacter(from: .alphanumerics) {
+                let start = text.distance(from: text.startIndex,
+                                          to: range.lowerBound)
+                var end = start
+                while end < text.count {
+                    let idx = text.index(text.startIndex, offsetBy: end)
+                    if text[idx].isWhitespace { break }
+                    end += 1
+                }
+                view.selectedRange = NSRange(location: start,
+                                             length: max(end - start, 1))
+            }
+            UIMenuController.shared.showMenu(from: view,
+                                             rect: view.bounds)
+        }
         return view
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        if view.text != text { view.text = text }
+        let ns = NSMutableAttributedString(attributed)
+        ns.removeAttribute(.link, range: NSRange(location: 0, length: ns.length))
+        if view.attributedText != ns {
+            let selected = view.selectedRange
+            view.attributedText = ns
+            view.selectedRange = selected
+        }
         view.font = UIFont(name: "Georgia", size: fontSize)
             ?? .systemFont(ofSize: fontSize)
         view.textColor = .label
     }
 }
 
-/// Floating close pill leaving selection mode, styled
-/// like the reader's bottom control (REQ-RS-9).
-struct SelectionClosePill: View {
-    let close: () -> Void
-
-    var body: some View {
-        Button(action: close) {
-            Image(systemName: "xmark")
-                .foregroundStyle(.blue)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-        }
-        .background(.ultraThinMaterial, in: Capsule())
-        .shadow(radius: 4)
-        .accessibilityLabel("Exit text selection")
-    }
-}
-
 /// Long-press "Select Text" menu switching the surface
-/// to in-place selectable text (REQ-RS-9).
+/// to its selectable layer (REQ-RS-9).
 struct SelectTextMenu: ViewModifier {
-    let text: String
+    let attributed: AttributedString
     @EnvironmentObject private var personalData: PersonalData
     @State private var selecting = false
 
@@ -3446,20 +3475,18 @@ struct SelectTextMenu: ViewModifier {
             }
             .overlay {
                 if selecting {
-                    ZStack(alignment: .bottom) {
-                        SelectableTextView(text: text,
-                                           fontSize: personalData.fontSize)
-                            .background(.regularMaterial)
-                        SelectionClosePill { selecting = false }
-                            .padding(.bottom, 12)
+                    SelectableTextView(attributed: attributed,
+                                       fontSize: personalData.fontSize) {
+                        selecting = false
                     }
+                    .background(.regularMaterial)
                 }
             }
     }
 }
 
 extension View {
-    func selectTextMenu(text: String) -> some View {
-        modifier(SelectTextMenu(text: text))
+    func selectTextMenu(attributed: AttributedString) -> some View {
+        modifier(SelectTextMenu(attributed: attributed))
     }
 }
