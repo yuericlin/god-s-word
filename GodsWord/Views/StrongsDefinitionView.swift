@@ -68,6 +68,7 @@ struct StrongsDefinitionView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(attributed(definition))
+                                .textSelection(.enabled)
                                 .font(.system(.body, design: .serif))
                                 .lineSpacing(6)
                                 .frame(maxWidth: .infinity, alignment: .leading)
