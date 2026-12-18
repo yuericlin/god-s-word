@@ -40,8 +40,6 @@ struct ReaderView: View {
     @State private var showingFullSettings = false
     @State private var showingAddBible = false
     @State private var showingSearch = false
-    @State private var showingSelectText = false
-    @State private var selectPressPoint: CGPoint?
     @State private var searchSession = SearchSession()
 
     @State private var showingBookChapterPicker = false
@@ -257,15 +255,7 @@ struct ReaderView: View {
 
     /// The chapter itself: the load error, or the scrolling text.
     @ViewBuilder private var chapterPane: some View {
-        if showingSelectText {
-            SelectableTextView(
-                attributed: useStrongs ? attributedParagraphTokens()
-                                       : attributedParagraph(),
-                fontSize: personalData.fontSize,
-                pressPoint: selectPressPoint) {
-                showingSelectText = false
-            }
-        } else if let loadError {
+        if let loadError {
             ContentUnavailableView("Couldn't open chapter", systemImage: "exclamationmark.triangle",
                                     description: Text(loadError))
         } else {
@@ -426,15 +416,11 @@ struct ReaderView: View {
         .frame(maxWidth: .infinity)
         // Long-press on empty reading area (margins, gaps)
         // offers to take a chapter-level note.
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { selectPressPoint = $0.startLocation }
-        )
+        // Long-press depends on where it lands (REQ-RS-9):
+        // on words, the selectable text selects in place;
+        // on empty area, this menu offers Add Note /
+        // Assign Bookmark.
         .contextMenu {
-            Button { showingSelectText = true } label: {
-                Label("Select Text", systemImage: "text.cursor")
-                    .foregroundStyle(.blue)
-            }
             Button { openChapterNoteEditor() } label: {
                 Label("Add Note", systemImage: "square.and.pencil")
                     .foregroundStyle(.blue)
@@ -462,9 +448,7 @@ struct ReaderView: View {
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    // Swallow long-press so the empty-area
-                    // menu doesn't fire on text.
-                    .onLongPressGesture { }
+                    .textSelection(.enabled)
             }
         }
     }
@@ -476,13 +460,13 @@ struct ReaderView: View {
                     headingRow(heading)
                 }
                 Text(attributedVerse(number: v.verse, text: v.text))
+                    .textSelection(.enabled)
                     .id("v\(v.verse)")
                     .reportVerseTop(v.verse, space: "mainReading",
                                     enabled: parallelSync.active)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .onLongPressGesture { }
             }
         }
     }
@@ -491,10 +475,10 @@ struct ReaderView: View {
         // Paragraph mode: no paragraph info in the modules,
         // so the whole chapter flows as one paragraph.
         Text(useStrongs ? attributedParagraphTokens() : attributedParagraph())
+            .textSelection(.enabled)
             .font(.system(size: personalData.fontSize, design: .serif))
             .lineSpacing(6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .onLongPressGesture { }
             // Invisible ladder of 20 equal slices
             // spanning the chapter text's height:
             // the approximate scroll targets for

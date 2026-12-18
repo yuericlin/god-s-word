@@ -684,15 +684,12 @@ Multiple (KJV Gen 1:1-2):
   overlapping it (Dec 17, 2026). The gear at the panel's
   top-right opens full Settings; tapping the pushed reader
   or the hamburger again closes the panel.
-- **REQ-RS-9:** Long-press offers **Select Text** in the
-  main view (with Add Note / Assign Bookmark) and in the
-  auxiliary panel's parallel, commentary, and reference
-  chapter views: it switches that page in place to
-  selectable text with the same rendering — handles and
-  the standard iOS selection bar (Copy / Select All /
-  Look Up) appear immediately, drag handles select any
-  partial verse, and tapping with no selection leaves the
-  mode; no exit button (Dec 18, 2026).
+- **REQ-RS-9:** The reading text itself is selectable: in
+  the main view and the auxiliary parallel, commentary, and
+  reference chapter views, long-pressing words selects in
+  place with handles and the standard iOS selection bar,
+  rendering unchanged, so any partial verse can be copied
+  (Dec 18, 2026). Tap-to-select whole verses is unchanged.
   Tap-to-select whole verses is unchanged.
 - **REQ-RS-3:** The drawer close drag is scoped to the handle only, so it never
   swallows toggle drags.
