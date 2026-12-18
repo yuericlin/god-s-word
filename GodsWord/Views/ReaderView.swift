@@ -454,7 +454,7 @@ struct ReaderView: View {
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(selectingText ? .enabled : .disabled)
+                    .modifier(SelectableText(enabled: selectingText))
             }
         }
     }
@@ -466,7 +466,7 @@ struct ReaderView: View {
                     headingRow(heading)
                 }
                 Text(attributedVerse(number: v.verse, text: v.text))
-                    .textSelection(selectingText ? .enabled : .disabled)
+                    .modifier(SelectableText(enabled: selectingText))
                     .id("v\(v.verse)")
                     .reportVerseTop(v.verse, space: "mainReading",
                                     enabled: parallelSync.active)
@@ -481,7 +481,7 @@ struct ReaderView: View {
         // Paragraph mode: no paragraph info in the modules,
         // so the whole chapter flows as one paragraph.
         Text(useStrongs ? attributedParagraphTokens() : attributedParagraph())
-            .textSelection(selectingText ? .enabled : .disabled)
+            .modifier(SelectableText(enabled: selectingText))
             .font(.system(size: personalData.fontSize, design: .serif))
             .lineSpacing(6)
             .frame(maxWidth: .infinity, alignment: .leading)

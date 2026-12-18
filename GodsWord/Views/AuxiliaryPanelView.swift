@@ -3403,3 +3403,17 @@ extension View {
         modifier(SelectTextMenu())
     }
 }
+
+/// Conditional text selection: .enabled and .disabled are
+/// different types, so a ternary does not compile.
+struct SelectableText: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.textSelection(.enabled)
+        } else {
+            content.textSelection(.disabled)
+        }
+    }
+}
