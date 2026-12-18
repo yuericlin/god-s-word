@@ -1341,7 +1341,7 @@ struct AuxiliaryPanelView: View {
                     .textSelection(.enabled)
             }
         }
-        .selectTextMenu(title: reference, text: entry.text)
+        .selectTextMenu(text: entry.text)
     }
 
     private func hasReference(_ segment: ScriptureReferences.Segment) -> Bool {
@@ -2477,7 +2477,7 @@ struct ReferenceChapterView: View {
                     }
                 }
             }
-            .selectTextMenu(title: title, text: plainText)
+            .selectTextMenu(text: plainText)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2863,7 +2863,6 @@ private struct ParallelChapterView: View {
             }
         }
         .selectTextMenu(
-            title: "\(version.bookName(overall: testament == 1 ? book - 1 : 39 + book - 1)) \(chapter)",
             text: verses.map { "\($0.verse) \($0.text)" }
                 .joined(separator: personalData.verseByVerse ? "\n" : " "))
         .task(id: loadKey) {
@@ -3386,57 +3385,81 @@ private struct ParallelSettingsSheet: View {
     }
 }
 
-/// Plain selectable text for arbitrary partial selection
-/// and copy (REQ-RS-9): long-press, drag the handles, Copy.
-struct SelectTextSheet: View {
-    let title: String
+/// In-place selectable text for arbitrary partial
+/// selection (REQ-RS-9): a non-editable text view, so
+/// long-press brings up the standard iOS selection bar
+/// (Copy / Select All / Look Up) at the press point.
+struct SelectableTextView: UIViewRepresentable {
     let text: String
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var personalData: PersonalData
+    let fontSize: CGFloat
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(text)
-                    .font(.system(size: personalData.fontSize, design: .serif))
-                    .lineSpacing(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .padding()
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.backgroundColor = .clear
+        view.textContainerInset = UIEdgeInsets(top: 16, left: 12,
+                                               bottom: 16, right: 12)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.text != text { view.text = text }
+        view.font = UIFont(name: "Georgia", size: fontSize)
+            ?? .systemFont(ofSize: fontSize)
+        view.textColor = .label
     }
 }
 
-/// Long-press "Select Text" menu opening SelectTextSheet
-/// with the surface's plain text (REQ-RS-9).
+/// Floating close pill leaving selection mode, styled
+/// like the reader's bottom control (REQ-RS-9).
+struct SelectionClosePill: View {
+    let close: () -> Void
+
+    var body: some View {
+        Button(action: close) {
+            Image(systemName: "xmark")
+                .foregroundStyle(.blue)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+        }
+        .background(.ultraThinMaterial, in: Capsule())
+        .shadow(radius: 4)
+        .accessibilityLabel("Exit text selection")
+    }
+}
+
+/// Long-press "Select Text" menu switching the surface
+/// to in-place selectable text (REQ-RS-9).
 struct SelectTextMenu: ViewModifier {
-    let title: String
     let text: String
-    @State private var showing = false
+    @EnvironmentObject private var personalData: PersonalData
+    @State private var selecting = false
 
     func body(content: Content) -> some View {
         content
             .contextMenu {
-                Button { showing = true } label: {
+                Button { selecting = true } label: {
                     Label("Select Text", systemImage: "text.cursor")
+                        .foregroundStyle(.blue)
                 }
             }
-            .sheet(isPresented: $showing) {
-                SelectTextSheet(title: title, text: text)
+            .overlay {
+                if selecting {
+                    ZStack(alignment: .bottom) {
+                        SelectableTextView(text: text,
+                                           fontSize: personalData.fontSize)
+                            .background(.regularMaterial)
+                        SelectionClosePill { selecting = false }
+                            .padding(.bottom, 12)
+                    }
+                }
             }
     }
 }
 
 extension View {
-    func selectTextMenu(title: String, text: String) -> some View {
-        modifier(SelectTextMenu(title: title, text: text))
+    func selectTextMenu(text: String) -> some View {
+        modifier(SelectTextMenu(text: text))
     }
 }

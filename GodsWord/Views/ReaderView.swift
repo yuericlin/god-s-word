@@ -256,7 +256,16 @@ struct ReaderView: View {
 
     /// The chapter itself: the load error, or the scrolling text.
     @ViewBuilder private var chapterPane: some View {
-        if let loadError {
+        if showingSelectText {
+            ZStack(alignment: .bottom) {
+                SelectableTextView(
+                    text: verses.map { "\($0.verse) \($0.text)" }
+                        .joined(separator: personalData.verseByVerse ? "\n" : " "),
+                    fontSize: personalData.fontSize)
+                SelectionClosePill { showingSelectText = false }
+                    .padding(.bottom, 12)
+            }
+        } else if let loadError {
             ContentUnavailableView("Couldn't open chapter", systemImage: "exclamationmark.triangle",
                                     description: Text(loadError))
         } else {
@@ -420,15 +429,18 @@ struct ReaderView: View {
         .contextMenu {
             Button { showingSelectText = true } label: {
                 Label("Select Text", systemImage: "text.cursor")
+                    .foregroundStyle(.blue)
             }
             Button { openChapterNoteEditor() } label: {
                 Label("Add Note", systemImage: "square.and.pencil")
+                    .foregroundStyle(.blue)
             }
             Button {
                 assignVerse = nil
                 showingAssignBookmark = true
             } label: {
                 Label("Assign Bookmark", systemImage: "bookmark")
+                    .foregroundStyle(.blue)
             }
         }
     }
@@ -673,12 +685,6 @@ struct ReaderView: View {
         }) {
             RepositoryView(requireInstalledVersion: true)
                 .interactiveDismissDisabled()
-        }
-        .sheet(isPresented: $showingSelectText) {
-            SelectTextSheet(
-                title: "\(history.bookTitle) \(history.chapter)",
-                text: verses.map { "\($0.verse) \($0.text)" }
-                    .joined(separator: personalData.verseByVerse ? "\n" : " "))
         }
         .sheet(isPresented: $showingSearch) {
             BibleSearchView(history: history, session: searchSession)
