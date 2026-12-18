@@ -1341,6 +1341,7 @@ struct AuxiliaryPanelView: View {
                     .textSelection(.enabled)
             }
         }
+        .selectTextMenu(title: reference, text: entry.text)
     }
 
     private func hasReference(_ segment: ScriptureReferences.Segment) -> Bool {
@@ -2384,6 +2385,11 @@ struct ReferenceChapterView: View {
         "\(version.bookName(overall: target.overallBook)) \(target.chapter)"
     }
 
+    private var plainText: String {
+        verses.map { "\($0.verse) \($0.text)" }
+            .joined(separator: personalData.verseByVerse ? "\n" : " ")
+    }
+
     private func close() {
         if let onClose {
             onClose()
@@ -2471,6 +2477,7 @@ struct ReferenceChapterView: View {
                     }
                 }
             }
+            .selectTextMenu(title: title, text: plainText)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2855,6 +2862,10 @@ private struct ParallelChapterView: View {
                 paragraphMode
             }
         }
+        .selectTextMenu(
+            title: "\(version.bookName(overall: testament == 1 ? book - 1 : 39 + book - 1)) \(chapter)",
+            text: verses.map { "\($0.verse) \($0.text)" }
+                .joined(separator: personalData.verseByVerse ? "\n" : " "))
         .task(id: loadKey) {
             // Verses load last: everything the renderers read
             // must already be in place when they arrive.
@@ -3372,5 +3383,60 @@ private struct ParallelSettingsSheet: View {
                 }
             }
         }
+    }
+}
+
+/// Plain selectable text for arbitrary partial selection
+/// and copy (REQ-RS-9): long-press, drag the handles, Copy.
+struct SelectTextSheet: View {
+    let title: String
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var personalData: PersonalData
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(text)
+                    .font(.system(size: personalData.fontSize, design: .serif))
+                    .lineSpacing(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding()
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// Long-press "Select Text" menu opening SelectTextSheet
+/// with the surface's plain text (REQ-RS-9).
+struct SelectTextMenu: ViewModifier {
+    let title: String
+    let text: String
+    @State private var showing = false
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                Button { showing = true } label: {
+                    Label("Select Text", systemImage: "text.cursor")
+                }
+            }
+            .sheet(isPresented: $showing) {
+                SelectTextSheet(title: title, text: text)
+            }
+    }
+}
+
+extension View {
+    func selectTextMenu(title: String, text: String) -> some View {
+        modifier(SelectTextMenu(title: title, text: text))
     }
 }

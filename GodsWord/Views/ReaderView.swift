@@ -40,6 +40,7 @@ struct ReaderView: View {
     @State private var showingFullSettings = false
     @State private var showingAddBible = false
     @State private var showingSearch = false
+    @State private var showingSelectText = false
     @State private var searchSession = SearchSession()
 
     @State private var showingBookChapterPicker = false
@@ -417,6 +418,9 @@ struct ReaderView: View {
         // Long-press on empty reading area (margins, gaps)
         // offers to take a chapter-level note.
         .contextMenu {
+            Button { showingSelectText = true } label: {
+                Label("Select Text", systemImage: "text.cursor")
+            }
             Button { openChapterNoteEditor() } label: {
                 Label("Add Note", systemImage: "square.and.pencil")
             }
@@ -669,6 +673,12 @@ struct ReaderView: View {
         }) {
             RepositoryView(requireInstalledVersion: true)
                 .interactiveDismissDisabled()
+        }
+        .sheet(isPresented: $showingSelectText) {
+            SelectTextSheet(
+                title: "\(history.bookTitle) \(history.chapter)",
+                text: verses.map { "\($0.verse) \($0.text)" }
+                    .joined(separator: personalData.verseByVerse ? "\n" : " "))
         }
         .sheet(isPresented: $showingSearch) {
             BibleSearchView(history: history, session: searchSession)
