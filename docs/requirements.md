@@ -684,13 +684,14 @@ Multiple (KJV Gen 1:1-2):
   overlapping it (Dec 17, 2026). The gear at the panel's
   top-right opens full Settings; tapping the pushed reader
   or the hamburger again closes the panel.
-- **REQ-RS-9:** The reading text itself is selectable: in
-  the main view and the auxiliary parallel, commentary, and
-  reference chapter views, long-pressing words selects in
-  place with handles and the standard iOS selection bar,
+- **REQ-RS-9:** Long-press offers Select Text (with Add
+  Note / Assign Bookmark in the main view; alone in the
+  auxiliary parallel, commentary, and reference chapter
+  views; all options blue). Choosing it turns selection on
+  for the same text — the next long-press selects in place
+  with handles and the standard iOS selection bar,
   rendering unchanged, so any partial verse can be copied
   (Dec 18, 2026). Tap-to-select whole verses is unchanged.
-  Tap-to-select whole verses is unchanged.
 - **REQ-RS-3:** The drawer close drag is scoped to the handle only, so it never
   swallows toggle drags.
 - **REQ-RS-4:** The Strong's numbers toggle appears only when the version

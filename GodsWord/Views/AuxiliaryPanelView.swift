@@ -1139,7 +1139,7 @@ struct AuxiliaryPanelView: View {
             Text(legacy)
                 .font(.system(size: personalData.fontSize, design: .serif))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .selectTextMenu()
+                .textSelection(.enabled)
             HStack {
                 Button("Move to Chapter Note") {
                     personalData.setChapterNote(
@@ -1338,7 +1338,7 @@ struct AuxiliaryPanelView: View {
                 Text(entry.text)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .selectTextMenu()
+                    .textSelection(.enabled)
             }
         }
         .selectTextMenu()
@@ -2384,7 +2384,6 @@ struct ReferenceChapterView: View {
     private var title: String {
         "\(version.bookName(overall: target.overallBook)) \(target.chapter)"
     }
-
 
     private func close() {
         if let onClose {
