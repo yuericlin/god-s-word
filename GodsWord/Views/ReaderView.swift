@@ -414,24 +414,28 @@ struct ReaderView: View {
         // on iPad, full width on iPhone.
         .frame(maxWidth: readingColumnWidth)
         .frame(maxWidth: .infinity)
-        // Long-press on empty reading area (margins, gaps)
-        // offers to take a chapter-level note.
         // Long-press depends on where it lands (REQ-RS-9):
         // on words, the selectable text selects in place;
-        // on empty area, this menu offers Add Note /
-        // Assign Bookmark.
-        .contextMenu {
-            Button { openChapterNoteEditor() } label: {
-                Label("Add Note", systemImage: "square.and.pencil")
-                    .foregroundStyle(.blue)
-            }
-            Button {
-                assignVerse = nil
-                showingAssignBookmark = true
-            } label: {
-                Label("Assign Bookmark", systemImage: "bookmark")
-                    .foregroundStyle(.blue)
-            }
+        // on empty area, the background layer's menu offers
+        // Add Note / Assign Bookmark. The menu must live on
+        // the background, not the stack: an ancestor context
+        // menu wins over text selection everywhere.
+        .background {
+            Color.clear
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button { openChapterNoteEditor() } label: {
+                        Label("Add Note", systemImage: "square.and.pencil")
+                            .foregroundStyle(.blue)
+                    }
+                    Button {
+                        assignVerse = nil
+                        showingAssignBookmark = true
+                    } label: {
+                        Label("Assign Bookmark", systemImage: "bookmark")
+                            .foregroundStyle(.blue)
+                    }
+                }
         }
     }
 
