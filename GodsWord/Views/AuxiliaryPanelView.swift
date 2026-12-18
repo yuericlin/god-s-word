@@ -1499,6 +1499,7 @@ struct AuxiliaryPanelView: View {
             } else {
                 ScrollView {
                     Text(attributedStrongsVerse())
+                        .selectTextMenu()
                         .font(.system(size: personalData.fontSize, design: .serif))
                         .lineSpacing(6)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3387,6 +3388,15 @@ struct SelectTextMenu: ViewModifier {
     func body(content: Content) -> some View {
         if selecting {
             content.textSelection(.enabled)
+                // Copy or a tap elsewhere leaves selection
+                // mode (REQ-RS-9).
+                .onReceive(NotificationCenter.default.publisher(
+                    for: UIPasteboard.changedNotification)) { _ in
+                    selecting = false
+                }
+                .simultaneousGesture(TapGesture().onEnded {
+                    selecting = false
+                })
         } else {
             content.contextMenu {
                 Button { selecting = true } label: {

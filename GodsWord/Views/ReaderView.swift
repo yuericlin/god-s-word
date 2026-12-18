@@ -400,6 +400,15 @@ struct ReaderView: View {
     @ViewBuilder private var chapterTextStack: some View {
         if selectingText {
             chapterStackContent
+                // Copy or a tap elsewhere leaves selection
+                // mode (REQ-RS-9).
+                .onReceive(NotificationCenter.default.publisher(
+                    for: UIPasteboard.changedNotification)) { _ in
+                    selectingText = false
+                }
+                .simultaneousGesture(TapGesture().onEnded {
+                    selectingText = false
+                })
         } else {
             chapterStackContent.contextMenu {
                 Button { selectingText = true } label: {
