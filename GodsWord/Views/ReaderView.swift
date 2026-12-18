@@ -41,6 +41,7 @@ struct ReaderView: View {
     @State private var showingAddBible = false
     @State private var showingSearch = false
     @State private var showingSelectText = false
+    @State private var selectPressPoint: CGPoint?
     @State private var searchSession = SearchSession()
 
     @State private var showingBookChapterPicker = false
@@ -260,7 +261,8 @@ struct ReaderView: View {
             SelectableTextView(
                 attributed: useStrongs ? attributedParagraphTokens()
                                        : attributedParagraph(),
-                fontSize: personalData.fontSize) {
+                fontSize: personalData.fontSize,
+                pressPoint: selectPressPoint) {
                 showingSelectText = false
             }
         } else if let loadError {
@@ -424,6 +426,10 @@ struct ReaderView: View {
         .frame(maxWidth: .infinity)
         // Long-press on empty reading area (margins, gaps)
         // offers to take a chapter-level note.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { selectPressPoint = $0.startLocation }
+        )
         .contextMenu {
             Button { showingSelectText = true } label: {
                 Label("Select Text", systemImage: "text.cursor")

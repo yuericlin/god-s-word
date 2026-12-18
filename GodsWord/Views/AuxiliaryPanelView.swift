@@ -3389,11 +3389,15 @@ private struct ParallelSettingsSheet: View {
 struct SelectableTextView: UIViewRepresentable {
     let attributed: AttributedString
     let fontSize: CGFloat
+    /// Where the long press landed, in the surface's
+    /// coordinates: the initial selection is the word there.
+    var pressPoint: CGPoint? = nil
     let onExit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onExit: onExit) }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate,
+        UIEditMenuInteractionDelegate {
         let onExit: () -> Void
         init(onExit: @escaping () -> Void) { self.onExit = onExit }
 
@@ -3413,31 +3417,53 @@ struct SelectableTextView: UIViewRepresentable {
         view.isEditable = false
         view.isSelectable = true
         view.backgroundColor = .clear
-        view.textContainerInset = UIEdgeInsets(top: 16, left: 12,
-                                               bottom: 16, right: 12)
+        view.textContainerInset = UIEdgeInsets(top: 16, left: 16,
+                                               bottom: 16, right: 16)
+        view.textContainer.lineFragmentPadding = 0
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.tapped(_:)))
         tap.delegate = context.coordinator
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
+        let editMenu = UIEditMenuInteraction(delegate: context.coordinator)
+        view.addInteraction(editMenu)
         DispatchQueue.main.async {
             view.becomeFirstResponder()
             let text = view.text ?? ""
-            if let range = text.rangeOfCharacter(from: .alphanumerics) {
-                let start = text.distance(from: text.startIndex,
-                                          to: range.lowerBound)
-                var end = start
-                while end < text.count {
-                    let idx = text.index(text.startIndex, offsetBy: end)
-                    if text[idx].isWhitespace { break }
-                    end += 1
-                }
-                view.selectedRange = NSRange(location: start,
-                                             length: max(end - start, 1))
+            var location = 0
+            if let pressPoint,
+               let position = view.closestPosition(to: pressPoint) {
+                location = view.offset(from: view.beginningOfDocument,
+                                       to: position)
             }
-            UIMenuController.shared.showMenu(from: view,
-                                             rect: view.bounds)
+            // Expand to the word at the press point.
+            var start = min(location, text.count)
+            var end = start
+            while start > 0 {
+                let idx = text.index(text.startIndex, offsetBy: start - 1)
+                if text[idx].isWhitespace { break }
+                start -= 1
+            }
+            while end < text.count {
+                let idx = text.index(text.startIndex, offsetBy: end)
+                if text[idx].isWhitespace { break }
+                end += 1
+            }
+            if end > start {
+                view.selectedRange = NSRange(location: start,
+                                             length: end - start)
+            }
+            let rect = view.firstRect(for: view.selectedTextRange
+                                      ?? view.textRange(from: view.beginningOfDocument,
+                                                        to: view.beginningOfDocument)!)
+            if let editMenu = view.interactions
+                .compactMap({ $0 as? UIEditMenuInteraction }).first {
+                editMenu.presentEditMenu(
+                    with: UIEditMenuConfiguration(
+                        identifier: nil,
+                        sourcePoint: CGPoint(x: rect.midX, y: rect.minY)))
+            }
         }
         return view
     }
@@ -3445,14 +3471,22 @@ struct SelectableTextView: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         let ns = NSMutableAttributedString(attributed)
         ns.removeAttribute(.link, range: NSRange(location: 0, length: ns.length))
+        // Match the reading rendering: serif design (New
+        // York, as SwiftUI's .serif), 6pt line spacing.
+        if let descriptor = UIFont.systemFont(ofSize: fontSize)
+            .fontDescriptor.withDesign(.serif) {
+            view.font = UIFont(descriptor: descriptor, size: fontSize)
+        }
+        view.textColor = .label
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 6
+        let full = NSRange(location: 0, length: ns.length)
+        ns.addAttribute(.paragraphStyle, value: style, range: full)
         if view.attributedText != ns {
             let selected = view.selectedRange
             view.attributedText = ns
             view.selectedRange = selected
         }
-        view.font = UIFont(name: "Georgia", size: fontSize)
-            ?? .systemFont(ofSize: fontSize)
-        view.textColor = .label
     }
 }
 
@@ -3462,9 +3496,14 @@ struct SelectTextMenu: ViewModifier {
     let attributed: AttributedString
     @EnvironmentObject private var personalData: PersonalData
     @State private var selecting = false
+    @State private var pressPoint: CGPoint?
 
     func body(content: Content) -> some View {
         content
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { pressPoint = $0.startLocation }
+            )
             .contextMenu {
                 Button { selecting = true } label: {
                     Label("Select Text", systemImage: "text.cursor")
@@ -3474,7 +3513,8 @@ struct SelectTextMenu: ViewModifier {
             .overlay {
                 if selecting {
                     SelectableTextView(attributed: attributed,
-                                       fontSize: personalData.fontSize) {
+                                       fontSize: personalData.fontSize,
+                                       pressPoint: pressPoint) {
                         selecting = false
                     }
                     .background(.regularMaterial)
