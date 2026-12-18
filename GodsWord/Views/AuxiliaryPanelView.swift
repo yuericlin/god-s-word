@@ -1341,7 +1341,7 @@ struct AuxiliaryPanelView: View {
                     .textSelection(.enabled)
             }
         }
-        .selectTextMenu()
+        .textSelection(.enabled)
     }
 
     private func hasReference(_ segment: ScriptureReferences.Segment) -> Bool {
@@ -1499,7 +1499,7 @@ struct AuxiliaryPanelView: View {
             } else {
                 ScrollView {
                     Text(attributedStrongsVerse())
-                        .selectTextMenu()
+                        .textSelection(.enabled)
                         .font(.system(size: personalData.fontSize, design: .serif))
                         .lineSpacing(6)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2473,7 +2473,7 @@ struct ReferenceChapterView: View {
                     }
                 }
             }
-            .selectTextMenu()
+            .textSelection(.enabled)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2858,7 +2858,7 @@ private struct ParallelChapterView: View {
                 paragraphMode
             }
         }
-        .selectTextMenu()
+        .textSelection(.enabled)
         .task(id: loadKey) {
             // Verses load last: everything the renderers read
             // must already be in place when they arrive.
@@ -3376,41 +3376,6 @@ private struct ParallelSettingsSheet: View {
                 }
             }
         }
-    }
-}
-
-/// Muse flow (REQ-RS-9): long-press menu offers Select
-/// Text; choosing it turns selection on for the same
-/// SwiftUI text and the menu steps aside.
-struct SelectTextMenu: ViewModifier {
-    @State private var selecting = false
-
-    func body(content: Content) -> some View {
-        if selecting {
-            content.textSelection(.enabled)
-                // Copy or a tap elsewhere leaves selection
-                // mode (REQ-RS-9).
-                .onReceive(NotificationCenter.default.publisher(
-                    for: UIPasteboard.changedNotification)) { _ in
-                    selecting = false
-                }
-                .simultaneousGesture(TapGesture().onEnded {
-                    selecting = false
-                })
-        } else {
-            content.contextMenu {
-                Button { selecting = true } label: {
-                    Label("Select Text", systemImage: "text.cursor")
-                        .foregroundStyle(.blue)
-                }
-            }
-        }
-    }
-}
-
-extension View {
-    func selectTextMenu() -> some View {
-        modifier(SelectTextMenu())
     }
 }
 
