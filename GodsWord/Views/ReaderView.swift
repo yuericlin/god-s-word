@@ -101,6 +101,7 @@ struct ReaderView: View {
     @State private var showingBookNoteEditor = false
     @State private var showingCompare = false
     @State private var showingAssignBookmark = false
+    @State private var selectingText = false
     /// The verse the Assign sheet targets: nil for a chapter
     /// target (the long-press menu), the selection's target
     /// verse for the selection bar's Bookmark action
@@ -308,7 +309,7 @@ struct ReaderView: View {
         ScrollView {
             chapterTextStack
         }
-        .onChange(of: history.chapter) { proxy.scrollTo("top", anchor: .top) }
+        .onChange(of: history.chapter) { selectingText = false; proxy.scrollTo("top", anchor: .top) }
         .onChange(of: scrollTargetVerse) {
             guard let target = scrollTargetVerse else { return }
             scrollTargetVerse = nil
@@ -396,7 +397,40 @@ struct ReaderView: View {
         return verses[verses.count - 1].verse
     }
 
-    private var chapterTextStack: some View {
+    @ViewBuilder private var chapterTextStack: some View {
+        if selectingText {
+            chapterStackContent
+                // Copy or a tap elsewhere leaves selection
+                // mode (REQ-RS-9).
+                .onReceive(NotificationCenter.default.publisher(
+                    for: UIPasteboard.changedNotification)) { _ in
+                    selectingText = false
+                }
+                .simultaneousGesture(TapGesture().onEnded {
+                    selectingText = false
+                })
+        } else {
+            chapterStackContent.contextMenu {
+                Button { selectingText = true } label: {
+                    Label("Select Text", systemImage: "text.cursor")
+                        .foregroundStyle(.blue)
+                }
+                Button { openChapterNoteEditor() } label: {
+                    Label("Add Note", systemImage: "square.and.pencil")
+                        .foregroundStyle(.blue)
+                }
+                Button {
+                    assignVerse = nil
+                    showingAssignBookmark = true
+                } label: {
+                    Label("Assign Bookmark", systemImage: "bookmark")
+                        .foregroundStyle(.blue)
+                }
+            }
+        }
+    }
+
+    private var chapterStackContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             Color.clear.frame(height: 0).id("top")
             if personalData.verseByVerse {
@@ -414,19 +448,6 @@ struct ReaderView: View {
         // on iPad, full width on iPhone.
         .frame(maxWidth: readingColumnWidth)
         .frame(maxWidth: .infinity)
-        // Long-press on empty reading area (margins, gaps)
-        // offers to take a chapter-level note.
-        .contextMenu {
-            Button { openChapterNoteEditor() } label: {
-                Label("Add Note", systemImage: "square.and.pencil")
-            }
-            Button {
-                assignVerse = nil
-                showingAssignBookmark = true
-            } label: {
-                Label("Assign Bookmark", systemImage: "bookmark")
-            }
-        }
     }
 
     private var tokenVerseRows: some View {
@@ -442,9 +463,7 @@ struct ReaderView: View {
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    // Swallow long-press so the empty-area
-                    // menu doesn't fire on text.
-                    .onLongPressGesture { }
+                    .modifier(SelectableText(enabled: selectingText))
             }
         }
     }
@@ -456,13 +475,13 @@ struct ReaderView: View {
                     headingRow(heading)
                 }
                 Text(attributedVerse(number: v.verse, text: v.text))
+                    .modifier(SelectableText(enabled: selectingText))
                     .id("v\(v.verse)")
                     .reportVerseTop(v.verse, space: "mainReading",
                                     enabled: parallelSync.active)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .onLongPressGesture { }
             }
         }
     }
@@ -471,10 +490,10 @@ struct ReaderView: View {
         // Paragraph mode: no paragraph info in the modules,
         // so the whole chapter flows as one paragraph.
         Text(useStrongs ? attributedParagraphTokens() : attributedParagraph())
+            .modifier(SelectableText(enabled: selectingText))
             .font(.system(size: personalData.fontSize, design: .serif))
             .lineSpacing(6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .onLongPressGesture { }
             // Invisible ladder of 20 equal slices
             // spanning the chapter text's height:
             // the approximate scroll targets for

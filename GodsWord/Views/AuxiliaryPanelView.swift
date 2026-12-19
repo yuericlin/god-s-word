@@ -1341,6 +1341,7 @@ struct AuxiliaryPanelView: View {
                     .textSelection(.enabled)
             }
         }
+        .textSelection(.enabled)
     }
 
     private func hasReference(_ segment: ScriptureReferences.Segment) -> Bool {
@@ -1498,6 +1499,7 @@ struct AuxiliaryPanelView: View {
             } else {
                 ScrollView {
                     Text(attributedStrongsVerse())
+                        .textSelection(.enabled)
                         .font(.system(size: personalData.fontSize, design: .serif))
                         .lineSpacing(6)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2406,6 +2408,7 @@ struct ReferenceChapterView: View {
                                                 headingRow(heading)
                                             }
                                             Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
+                                                .textSelection(.enabled)
                                                 .id(v.verse)
                                                 .font(.system(size: personalData.fontSize, design: .serif))
                                                 .lineSpacing(6)
@@ -2419,6 +2422,7 @@ struct ReferenceChapterView: View {
                                                 headingRow(heading)
                                             }
                                             Text(attributedVerse(number: v.verse, text: v.text))
+                                                .textSelection(.enabled)
                                                 .id(v.verse)
                                                 .font(.system(size: personalData.fontSize, design: .serif))
                                                 .lineSpacing(6)
@@ -2439,6 +2443,7 @@ struct ReferenceChapterView: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             Text(useStrongs ? attributedParagraphTokens() : attributedParagraph())
+                                .textSelection(.enabled)
                                 .font(.system(size: personalData.fontSize, design: .serif))
                                 .lineSpacing(6)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2471,6 +2476,7 @@ struct ReferenceChapterView: View {
                     }
                 }
             }
+            .textSelection(.enabled)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2855,6 +2861,7 @@ private struct ParallelChapterView: View {
                 paragraphMode
             }
         }
+        .textSelection(.enabled)
         .task(id: loadKey) {
             // Verses load last: everything the renderers read
             // must already be in place when they arrive.
@@ -2899,6 +2906,7 @@ private struct ParallelChapterView: View {
                                     headingRow(heading)
                                 }
                                 Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
+                                    .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
                                                     enabled: sync != nil)
@@ -2914,6 +2922,7 @@ private struct ParallelChapterView: View {
                                     headingRow(heading)
                                 }
                                 Text(attributedVerse(number: v.verse, text: v.text))
+                                    .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
                                                     enabled: sync != nil)
@@ -2943,6 +2952,7 @@ private struct ParallelChapterView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 Text(useStrongs ? attributedParagraphTokens() : attributedParagraph())
+                    .textSelection(.enabled)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -3371,6 +3381,20 @@ private struct ParallelSettingsSheet: View {
                     draftChapter = draftChapterCount
                 }
             }
+        }
+    }
+}
+
+/// Conditional text selection: .enabled and .disabled are
+/// different types, so a ternary does not compile.
+struct SelectableText: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.textSelection(.enabled)
+        } else {
+            content.textSelection(.disabled)
         }
     }
 }
