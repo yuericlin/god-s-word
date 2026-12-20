@@ -279,10 +279,51 @@ final class SearchIndexService {
     /// computed alongside whenever the query has words the
     /// fuzzy tier can work with (see `fuzzyHits`).
     func searchAll(for version: BibleVersion, query: String,
-                   testament: Int? = nil, book: Int? = nil)
+                   testament: Int? = nil, book: Int? = nil,
+                   scriptNormalized: Bool = false)
         -> SearchOutcome?
     {
         let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A traditional query against a simplified version
+        // (or the reverse) matches nothing (Dec 20, 2026:
+        // 虛浮 in ChiUns). Search the script-converted
+        // variants too and merge.
+        if !scriptNormalized {
+            let variants = Self.scriptVariants(of: phrase)
+            if variants.count > 1 {
+                var exact: [BibleSearch.Hit] = []
+                var fuzzy: [BibleSearch.ScoredHit] = []
+                var corrections: [String: String] = [:]
+                for variant in variants {
+                    guard let outcome = searchAll(
+                        for: version, query: variant,
+                        testament: testament, book: book,
+                        scriptNormalized: true) else { return nil }
+                    exact += outcome.exact
+                    fuzzy += outcome.fuzzy
+                    corrections.merge(outcome.corrections) { a, _ in a }
+                }
+                func key(_ hit: BibleSearch.Hit) -> String {
+                    "\(hit.overall):\(hit.chapter):\(hit.verse)"
+                }
+                func dedup(_ hits: [BibleSearch.Hit]) -> [BibleSearch.Hit] {
+                    var seen = Set<String>()
+                    return hits.filter { seen.insert(key($0)).inserted }
+                }
+                func dedupScored(_ hits: [BibleSearch.ScoredHit])
+                    -> [BibleSearch.ScoredHit]
+                {
+                    var seen = Set<String>()
+                    return hits.filter { seen.insert(key($0.hit)).inserted }
+                }
+                let exactDedup = dedup(exact)
+                let exactIDs = Set(exactDedup.map(key))
+                return SearchOutcome(
+                    exact: exactDedup,
+                    fuzzy: dedupScored(fuzzy).filter { !exactIDs.contains(key($0.hit)) },
+                    corrections: corrections)
+            }
+        }
         guard !phrase.isEmpty else {
             return SearchOutcome(exact: [], fuzzy: [], corrections: [:])
         }
@@ -1073,5 +1114,25 @@ final class SearchIndexService {
         }
         ok = ok && db.exec("COMMIT")
         return ok
+    }
+}
+
+extension SearchIndexService {
+    /// The phrase plus its traditional<->simplified
+    /// conversions, deduplicated.
+    static func scriptVariants(of phrase: String) -> [String] {
+        var variants = [phrase]
+        for transform in ["Traditional-Simplified",
+                          "Simplified-Traditional"] {
+            let mutable = NSMutableString(string: phrase)
+            if CFStringTransform(mutable, nil,
+                                 transform as CFString, false) {
+                let converted = mutable as String
+                if !variants.contains(converted) {
+                    variants.append(converted)
+                }
+            }
+        }
+        return variants
     }
 }
