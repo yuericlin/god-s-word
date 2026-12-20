@@ -626,7 +626,7 @@ struct ReaderView: View {
                                 .foregroundStyle(.secondary)
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.blue)
                         }
                     }
                     Menu {
@@ -650,7 +650,7 @@ struct ReaderView: View {
                                 .minimumScaleFactor(0.7)
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.blue)
                         }
                     }
                     Menu {
@@ -665,7 +665,7 @@ struct ReaderView: View {
                                 .font(.headline)
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.blue)
                         }
                     }
                 }
