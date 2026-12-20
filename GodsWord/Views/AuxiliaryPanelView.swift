@@ -446,15 +446,12 @@ struct AuxiliaryPanelView: View {
     /// commentaries, showing the chosen one's short label.
     private var commentaryMenu: some View {
         Menu {
-            ForEach(commentaries) { mod in
-                Button {
-                    personalData.commentaryModuleID = mod.id
-                } label: {
-                    if mod.id == resolvedCommentary?.id {
-                        Label(mod.shortLabel, systemImage: "checkmark")
-                    } else {
-                        Text(mod.shortLabel)
-                    }
+            Picker("Commentary", selection: Binding(
+                get: { resolvedCommentary?.id ?? "" },
+                set: { personalData.commentaryModuleID = $0 }
+            )) {
+                ForEach(commentaries) { mod in
+                    Text(mod.shortLabel).tag(mod.id)
                 }
             }
         } label: {
@@ -499,15 +496,12 @@ struct AuxiliaryPanelView: View {
                     .frame(maxWidth: .infinity)
             } else {
                 Menu {
-                    ForEach(strongsVersions) { version in
-                        Button {
-                            personalData.strongsFallbackVersionID = version.id
-                        } label: {
-                            if version.id == source.id {
-                                Label(version.shortLabel, systemImage: "checkmark")
-                            } else {
-                                Text(version.shortLabel)
-                            }
+                    Picker("Strong's source", selection: Binding(
+                        get: { source.id },
+                        set: { personalData.strongsFallbackVersionID = $0 }
+                    )) {
+                        ForEach(strongsVersions) { version in
+                            Text(version.shortLabel).tag(version.id)
                         }
                     }
                 } label: {

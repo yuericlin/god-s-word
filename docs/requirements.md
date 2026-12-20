@@ -680,11 +680,13 @@ Multiple (KJV Gen 1:1-2):
   Persisted in UserDefaults and Drive backup.
 - **REQ-RS-2:** The settings side panel is opened by the
   hamburger button at the reader's top-left or a left-edge
-  swipe (reader only). It sits behind the reader at its
-  300pt width: opening pushes the reader right instead of
-  overlapping it (Dec 17, 2026). The gear at the panel's
-  top-right opens full Settings; tapping the pushed reader
-  or the hamburger again closes the panel.
+  swipe (reader only). It sits behind the reader at full
+  width minus a 56pt sliver: opening pushes the reader
+  right instead of overlapping it. The panel holds all
+  settings — there is no separate full Settings page
+  (Dec 20, 2026). Done, tapping the pushed reader, or the
+  hamburger again closes the panel.
+
 - **REQ-RS-9:** Main view long-press offers Select Text
   with Add Note / Assign Bookmark (all blue); choosing it
   turns selection on for the same text — the next

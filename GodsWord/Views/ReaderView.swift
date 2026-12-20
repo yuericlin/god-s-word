@@ -37,7 +37,6 @@ struct ReaderView: View {
     @State private var jesusSpans: [Int: [(start: Int, end: Int)]] = [:]
     @State private var loadError: String?
     @State private var showingSettings = false
-    @State private var showingFullSettings = false
     @State private var showingAddBible = false
     @State private var showingSearch = false
     @State private var searchSession = SearchSession()
@@ -258,7 +257,7 @@ struct ReaderView: View {
                         .onTapGesture { showingSettings = false }
                 }
             }
-            .offset(x: showingSettings ? 300 : 0)
+            .offset(x: showingSettings ? panelWidth : 0)
             .shadow(color: .black.opacity(showingSettings ? 0.25 : 0),
                     radius: 12, x: -4)
             .animation(.easeInOut(duration: 0.25), value: showingSettings)
@@ -707,26 +706,23 @@ struct ReaderView: View {
             adoptReimportedVersion()
         }
         .onDisappear { dwellTask?.cancel() }
-        .sheet(isPresented: $showingFullSettings, onDismiss: {
+        .onChange(of: showingSettings) {
+            guard !showingSettings else { return }
             // Downloads and deletions inside Settings change the
-            // installed versions; the version picker reads the
-            // snapshot taken when the reader appeared, so take
-            // a fresh one. If every version was deleted, Add
-            // Bible opens, as on first run (REQ-LG-1); if the
-            // version being read was deleted, the reader
-            // switches to a remaining one.
+            // installed versions; refresh the snapshot. If every
+            // version was deleted, Add Bible opens, as on first
+            // run (REQ-LG-1); if the version being read was
+            // deleted, the reader switches to a remaining one.
             availableVersions = allLibraryVersions()
             if availableVersions.isEmpty {
                 showingAddBible = true
             } else if !availableVersions.contains(where: { $0.id == history.version.id }) {
                 history.version = availableVersions[0]
                 if history.chapter > history.chapterCount {
-                    history.chapter = max(history.chapterCount, 1)
+                    history.chapter = 1
                 }
             }
             adoptReimportedVersion()
-        }) {
-            SettingsView(history: history, onClose: { showingFullSettings = false })
         }
         .sheet(isPresented: $showingAddBible, onDismiss: {
             availableVersions = allLibraryVersions()
@@ -851,58 +847,20 @@ struct ReaderView: View {
         }
     }
 
-    /// Side panel with reading options, revealed behind the
-    /// reader (REQ-RS-2). The gear at its top-right opens
-    /// full Settings. Closes with the hamburger, a tap on
-    /// the pushed reader, or a left-drag on the edge handle.
-    /// (The close drag lives only on the handle so it never fights the toggle.)
+    /// Side panel holding all settings, revealed behind
+    /// the reader (REQ-RS-2) — no separate full Settings
+    /// page. Closes with the hamburger, Done, or a tap on
+    /// the pushed reader. Panel width: full width minus a
+    /// 56pt sliver of
+    /// pushed main view (Dec 20, 2026).
+    private var panelWidth: CGFloat {
+        max(rootWidth - 56, 300)
+    }
+
     private var settingsDrawer: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text("Settings").font(.headline)
-                    Spacer()
-                    Button {
-                        showingSettings = false
-                        showingFullSettings = true
-                    } label: {
-                        Image(systemName: "gear")
-                    }
-                    .accessibilityLabel("Settings")
-                }
-                ReadingSettingsView(showStrongsOption: history.version.supportsStrongs)
-                Spacer()
-            }
-            .padding()
-            .frame(width: 288)
-            VStack {
-                Spacer()
-                RoundedRectangle(cornerRadius: 2.5)
-                    .fill(.secondary.opacity(0.35))
-                    .frame(width: 5, height: 48)
-                Spacer()
-            }
-            .frame(width: 12)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 20, coordinateSpace: .local)
-                    .onEnded { value in
-                        if value.translation.width < -30 { showingSettings = false }
-                    }
-            )
-        }
-        .frame(width: 300)
-        .frame(maxHeight: .infinity)
-        .background(.regularMaterial)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 30)
-                .onEnded { value in
-                    if value.translation.width < -50,
-                       abs(value.translation.width) > abs(value.translation.height) {
-                        showingSettings = false
-                    }
-                }
-        )
+        SettingsView(history: history, onClose: { showingSettings = false })
+            .frame(width: panelWidth)
+            .frame(maxHeight: .infinity)
     }
 
     private var chapterKey: String {
