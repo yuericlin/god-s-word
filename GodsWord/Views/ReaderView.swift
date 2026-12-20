@@ -42,7 +42,6 @@ struct ReaderView: View {
     @State private var showingSearch = false
     @State private var searchSession = SearchSession()
 
-    @State private var showingBookChapterPicker = false
     @State private var showingBookmarks = false
     /// The auxiliary panel starts collapsed on iPhone
     /// (REQ-AP-1); its toggle is the arrow button in the
@@ -144,11 +143,38 @@ struct ReaderView: View {
                 guard newID != history.version.id,
                       let v = availableVersions.first(where: { $0.id == newID }) else { return }
                 history.version = v
-                let count = history.chapterCount
-                if history.chapter > count {
-                    history.chapter = max(count, 1)
+                // Keep the chapter when it still applies;
+                // otherwise fall back to chapter 1.
+                if history.chapter > history.chapterCount {
+                    history.chapter = 1
                 }
             }
+        )
+    }
+
+    /// Book dropdown (overall index). Changing book keeps
+    /// the chapter when the new book has it, otherwise
+    /// falls back to chapter 1 (Dec 20, 2026).
+    private var bookSelection: Binding<Int> {
+        Binding(
+            get: { history.overallBookIndex },
+            set: { overall in
+                guard overall != history.overallBookIndex else { return }
+                let t = overall < 39 ? 1 : 2
+                let b = overall < 39 ? overall + 1 : overall - 39 + 1
+                history.testament = t
+                history.book = b
+                if history.chapter > history.chapterCount {
+                    history.chapter = 1
+                }
+            }
+        )
+    }
+
+    private var chapterSelection: Binding<Int> {
+        Binding(
+            get: { history.chapter },
+            set: { history.chapter = $0 }
         )
     }
 
@@ -604,14 +630,40 @@ struct ReaderView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Button {
-                        showingBookChapterPicker = true
+                    Menu {
+                        Picker("Book", selection: bookSelection) {
+                            Section("Old Testament") {
+                                ForEach(0..<39, id: \.self) { i in
+                                    Text(history.bookName(overall: i)).tag(i)
+                                }
+                            }
+                            Section("New Testament") {
+                                ForEach(39..<66, id: \.self) { i in
+                                    Text(history.bookName(overall: i)).tag(i)
+                                }
+                            }
+                        }
                     } label: {
                         HStack(spacing: 4) {
-                            Text("\(history.bookTitle) \(history.chapter)")
+                            Text(history.bookTitle)
                                 .font(.headline)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
+                            Image(systemName: "chevron.down")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Menu {
+                        Picker("Chapter", selection: chapterSelection) {
+                            ForEach(1...max(history.chapterCount, 1), id: \.self) { c in
+                                Text("\(c)").tag(c)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("\(history.chapter)")
+                                .font(.headline)
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -692,14 +744,6 @@ struct ReaderView: View {
         .sheet(isPresented: $showingSearch) {
             BibleSearchView(history: history, session: searchSession)
                 .environmentObject(personalData)
-        }
-        .sheet(isPresented: $showingBookChapterPicker) {
-            BookChapterPickerSheet(history: history) { t, b, c in
-                history.testament = t
-                history.book = b
-                history.chapter = c
-                showingBookChapterPicker = false
-            }
         }
         .sheet(isPresented: Binding(
             get: { strongsKey != nil },
@@ -2052,78 +2096,3 @@ struct ReaderView: View {
 }
 
 /// Two-level picker sheet: books list drills into chapter grids.
-struct BookChapterPickerSheet: View {
-    let history: ReadingHistory
-    var onSelect: (Int, Int, Int) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var bookPath = NavigationPath()
-
-    var body: some View {
-        NavigationStack(path: $bookPath) {
-            List {
-                Section("Old Testament") {
-                    ForEach(0..<39, id: \.self) { i in
-                        NavigationLink(value: i) {
-                            HStack {
-                                Text(history.bookName(overall: i))
-                                if i == history.overallBookIndex {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(.tint)
-                                }
-                            }
-                        }
-                    }
-                }
-                Section("New Testament") {
-                    ForEach(39..<66, id: \.self) { i in
-                        NavigationLink(value: i) {
-                            HStack {
-                                Text(history.bookName(overall: i))
-                                if i == history.overallBookIndex {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(.tint)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Books")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .navigationDestination(for: Int.self) { overall in
-                let t = overall < 39 ? 1 : 2
-                let b = overall < 39 ? overall + 1 : overall - 39 + 1
-                let count = max(history.chapterCount(testament: t, book: b), 1)
-                let isCurrentBook = overall == history.overallBookIndex
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 5), spacing: 12) {
-                        ForEach(1...count, id: \.self) { c in
-                            Button {
-                                onSelect(t, b, c)
-                            } label: {
-                                Text("\(c)")
-                                    .font(.body)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .background(isCurrentBook && c == history.chapter
-                                        ? Color.accentColor.opacity(0.25)
-                                        : Color(.secondarySystemBackground))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding()
-                }
-                .navigationTitle(history.bookName(overall: overall))
-                .navigationBarTitleDisplayMode(.inline)
-            }
-        }
-    }
-}
