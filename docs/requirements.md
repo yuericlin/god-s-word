@@ -657,19 +657,20 @@ Multiple (KJV Gen 1:1-2):
   Strong's). The ribbons (REQ-BM-3) are unchanged.
   (A heart, ♥ U+2665, carried this from Dec 8, 2026
   until the flag replaced it on Dec 9, 2026.)
-## 9. Two-level book/chapter picker
+## 9. Version / book / chapter dropdowns
 
-- **REQ-PK-1:** The reader's top book menu opens a two-level picker sheet (not
-  just landing on chapter 1).
-- **REQ-PK-2:** The books list (OT/NT sections) drills into a chapter grid; the
-  user picks the exact chapter.
-- **REQ-PK-3:** The current book shows a checkmark; the current chapter is
-  highlighted.
-- **REQ-PK-4:** The reader's top title shows the book name with the chapter
-  number ("Genesis 1").
-- **REQ-PK-5:** Picking a Bible version keeps the book and
-  chapter being read; the chapter is clamped to the new version's range. The
-  first pick, or a version that lacks the current book, starts at Genesis 1.
+- **REQ-PK-1:** The reader's top bar has three dropdowns:
+  version, book, chapter (Dec 20, 2026).
+- **REQ-PK-2:** The book dropdown lists OT/NT sections; the
+  chapter dropdown lists the current book's chapters.
+- **REQ-PK-3:** The current version, book, and chapter show
+  checkmarks in their dropdowns.
+- **REQ-PK-4:** The top bar shows version, book name, and
+  chapter number as the three dropdown labels.
+- **REQ-PK-5:** Changing version or book keeps the chapter
+  when it still applies; only when it does not (e.g.
+  Genesis 49 → Exodus, 40 chapters) does it fall back to
+  chapter 1 (Dec 20, 2026).
 
 ---
 
@@ -679,11 +680,13 @@ Multiple (KJV Gen 1:1-2):
   Persisted in UserDefaults and Drive backup.
 - **REQ-RS-2:** The settings side panel is opened by the
   hamburger button at the reader's top-left or a left-edge
-  swipe (reader only). It sits behind the reader at its
-  300pt width: opening pushes the reader right instead of
-  overlapping it (Dec 17, 2026). The gear at the panel's
-  top-right opens full Settings; tapping the pushed reader
-  or the hamburger again closes the panel.
+  swipe (reader only). It sits behind the reader at full
+  width minus a 56pt sliver: opening pushes the reader
+  right instead of overlapping it. The panel holds all
+  settings — there is no separate full Settings page
+  (Dec 20, 2026). Done, tapping the pushed reader, or the
+  hamburger again closes the panel.
+
 - **REQ-RS-9:** Main view long-press offers Select Text
   with Add Note / Assign Bookmark (all blue); choosing it
   turns selection on for the same text — the next
