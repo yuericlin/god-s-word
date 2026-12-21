@@ -117,9 +117,8 @@ struct ReaderView: View {
     @State private var showingBookNoteEditor = false
     @State private var showingCompare = false
     @State private var showingAssignBookmark = false
-    @State private var selectingText = false
     /// The verse the Assign sheet targets: nil for a chapter
-    /// target (the long-press menu), the selection's target
+    /// target (the bottom bar), the selection's target
     /// verse for the selection bar's Bookmark action
     /// (REQ-BM-13).
     @State private var assignVerse: Int?
@@ -351,7 +350,7 @@ struct ReaderView: View {
         ScrollView {
             chapterTextStack
         }
-        .onChange(of: history.chapter) { selectingText = false; proxy.scrollTo("top", anchor: .top) }
+        .onChange(of: history.chapter) { proxy.scrollTo("top", anchor: .top) }
         .onChange(of: scrollTargetVerse) {
             guard let target = scrollTargetVerse else { return }
             scrollTargetVerse = nil
@@ -442,37 +441,10 @@ struct ReaderView: View {
         return verses[verses.count - 1].verse
     }
 
-    @ViewBuilder private var chapterTextStack: some View {
-        if selectingText {
-            chapterStackContent
-                // Copy or a tap elsewhere leaves selection
-                // mode (REQ-RS-9).
-                .onReceive(NotificationCenter.default.publisher(
-                    for: UIPasteboard.changedNotification)) { _ in
-                    selectingText = false
-                }
-                .simultaneousGesture(TapGesture().onEnded {
-                    selectingText = false
-                })
-        } else {
-            chapterStackContent.contextMenu {
-                Button { selectingText = true } label: {
-                    Label("Select Text", systemImage: "text.cursor")
-                        .foregroundStyle(.blue)
-                }
-                Button { openChapterNoteEditor() } label: {
-                    Label("Add Note", systemImage: "square.and.pencil")
-                        .foregroundStyle(.blue)
-                }
-                Button {
-                    assignVerse = nil
-                    showingAssignBookmark = true
-                } label: {
-                    Label("Assign Bookmark", systemImage: "bookmark")
-                        .foregroundStyle(.blue)
-                }
-            }
-        }
+    /// The main text is always directly selectable
+    /// (REQ-RS-9): long-press selects, no select mode.
+    private var chapterTextStack: some View {
+        chapterStackContent
     }
 
     private var chapterStackContent: some View {
@@ -509,7 +481,7 @@ struct ReaderView: View {
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(SelectableText(enabled: selectingText))
+                    .textSelection(.enabled)
             }
         }
     }
@@ -521,7 +493,7 @@ struct ReaderView: View {
                     headingRow(heading)
                 }
                 Text(attributedVerse(number: v.verse, text: v.text, ctx: ctx))
-                    .modifier(SelectableText(enabled: selectingText))
+                    .textSelection(.enabled)
                     .id("v\(v.verse)")
                     .reportVerseTop(v.verse, space: "mainReading",
                                     enabled: parallelSync.active)
@@ -536,7 +508,7 @@ struct ReaderView: View {
         // Paragraph mode: no paragraph info in the modules,
         // so the whole chapter flows as one paragraph.
         Text(useStrongs ? attributedParagraphTokens(ctx: ctx) : attributedParagraph(ctx: ctx))
-            .modifier(SelectableText(enabled: selectingText))
+            .textSelection(.enabled)
             .font(.system(size: personalData.fontSize, design: .serif))
             .lineSpacing(6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1756,12 +1728,17 @@ struct ReaderView: View {
                         Label("Search", systemImage: "magnifyingglass")
                     }
                     .labelStyle(.iconOnly)
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.4))
+                        .frame(width: 1, height: bottomRowHeight * 22 / 28)
                     if !selectedVerses.isEmpty {
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.4))
-                            .frame(width: 1, height: bottomRowHeight * 22 / 28)
                         selectionActionButtons
                             .id("selectionActions")
+                    } else {
+                        // Bookmark/note without selecting a
+                        // verse first (Dec 21, 2026): they act
+                        // on the chapter.
+                        chapterActionButtons
                     }
                 }
                 .font(.system(size: bottomIconSize))
@@ -1819,6 +1796,66 @@ struct ReaderView: View {
     /// Tapping toggles, exactly as the old text bar did;
     /// VoiceOver keeps the actions' names.
     @ViewBuilder
+    /// Whether a chapter-level bookmark sits on this
+    /// chapter (verse nil).
+    private var chapterBookmarked: Bool {
+        personalData.bookmarks.contains {
+            $0.isAt(testament: history.testament, book: history.book,
+                    chapter: history.chapter, verse: nil)
+        }
+    }
+
+    private var chapterHasNote: Bool {
+        personalData.chapterNote(forKey: currentChapterNoteKey) != nil
+    }
+
+    /// Bookmark and note for the chapter, shown in the
+    /// bottom pill when no verses are selected so neither
+    /// needs a selection first (Dec 21, 2026). Same flows
+    /// as the long-press menu: assign/remove chapter
+    /// bookmark, chapter note editor. Yellow when active,
+    /// as in the selection bar.
+    @ViewBuilder
+    private var chapterActionButtons: some View {
+        if chapterBookmarked {
+            Button { confirmingUnmark = true } label: {
+                Image(systemName: "bookmark.fill")
+                    .foregroundStyle(Color.yellow)
+            }
+            .accessibilityLabel("Bookmark")
+            .confirmationDialog(
+                "Remove this bookmark?",
+                isPresented: $confirmingUnmark,
+                titleVisibility: .visible)
+            {
+                Button("Delete", role: .destructive) {
+                    unmarkSelection()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The bookmark at \(history.bookTitle) "
+                    + "\(history.chapter) will be removed.")
+            }
+        } else {
+            Button {
+                assignVerse = nil
+                showingAssignBookmark = true
+            } label: {
+                Image(systemName: "bookmark")
+            }
+            .accessibilityLabel("Bookmark")
+        }
+        Button { openChapterNoteEditor() } label: {
+            if chapterHasNote {
+                Image(systemName: "square.and.pencil")
+                    .foregroundStyle(Color.yellow)
+            } else {
+                Image(systemName: "square.and.pencil")
+            }
+        }
+        .accessibilityLabel("Note")
+    }
+
     private var selectionActionButtons: some View {
 
         Button { copySelectedVerses() } label: {
