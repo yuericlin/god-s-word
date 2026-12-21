@@ -253,12 +253,14 @@ final class SearchIndexService {
     func hasIndex(for version: BibleVersion) -> Bool {
         let url = indexURL(for: version)
         let print = fingerprint(for: version)
-        let stamp = (try? FileManager.default.attributesOfItem(
-            atPath: url.path)).map {
-            "\(($0[.size] as? NSNumber)?.int64Value ?? 0)-"
-                + "\(Int(($0[.modificationDate] as? Date)?
-                    .timeIntervalSince1970 ?? 0))"
-        } ?? "missing"
+        var stamp = "missing"
+        if let attrs = try? FileManager.default.attributesOfItem(
+            atPath: url.path) {
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            let modified = (attrs[.modificationDate] as? Date)?
+                .timeIntervalSince1970 ?? 0
+            stamp = "\(size)-\(Int(modified))"
+        }
         let cacheKey = "\(version.id)|\(print)|\(stamp)"
         if let cached = hasIndexCache[cacheKey] { return cached }
         let valid = hasIndexUncached(url: url, fingerprint: print)
