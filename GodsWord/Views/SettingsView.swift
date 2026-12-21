@@ -426,13 +426,16 @@ struct SettingsView: View {
             let name = url.deletingPathExtension().lastPathComponent
             if have.contains(name) { skipped += 1; continue }
             progressText = "Installing modules (\(i + 1) of \(zips.count))…"
-            let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+            let installedID = await Task.detached(priority: .userInitiated) { () -> String? in
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url) else { return false }
-                return (try? store.install(packageData: [UInt8](data))) != nil
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return (try? store.install(packageData: [UInt8](data)))?.id
             }.value
-            if ok { installed += 1 } else { failed.append(name) }
+            if let installedID {
+                SearchIndexService.shared.invalidateIndexCache(id: installedID)
+                installed += 1
+            } else { failed.append(name) }
         }
 
         var privateRestored = 0, privateSkipped = 0
@@ -441,6 +444,12 @@ struct SettingsView: View {
                                                     into: PrivateBibleStore.baseDir)
             privateRestored = r.restored
             privateSkipped = r.skipped
+            for url in privateURLs {
+                if let bible = PrivateBibleStore.load(from: url) {
+                    SearchIndexService.shared.invalidateIndexCache(
+                        for: .private(bible))
+                }
+            }
         }
 
         var parts = ["\(dataURLs.count) data file(s)"]
@@ -514,6 +523,7 @@ struct SettingsView: View {
             do {
                 let (data, _) = try await URLSession.shared.data(from: repo.packageURL(for: id))
                 try store.install(packageData: [UInt8](data), moduleID: id)
+                SearchIndexService.shared.invalidateIndexCache(id: id)
             } catch {
                 message = "Restored settings, but couldn't re-download \(id)."
                 return
@@ -767,6 +777,7 @@ struct CurrentVersionPicker: View {
                 if scoped { dir.stopAccessingSecurityScopedResource() }
             }
         }
+        SearchIndexService.shared.invalidateIndexCache(for: version)
         refresh()
     }
 
@@ -796,6 +807,8 @@ struct CurrentVersionPicker: View {
         defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
         do {
             try PrivateBibleStore.save(bible, into: dir)
+            SearchIndexService.shared.invalidateIndexCache(
+                for: .private(bible))
         } catch {
             importError = error.localizedDescription
             return

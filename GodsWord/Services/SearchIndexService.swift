@@ -142,9 +142,16 @@ final class SearchIndexService {
     /// (install/import/delete paths may call this; the
     /// sample guard and index stamp also catch changes).
     func invalidateIndexCache(for version: BibleVersion) {
-        fingerprintCache[version.id] = nil
+        invalidateIndexCache(id: version.id)
+    }
+
+    /// Same, by module/version id, for install/delete
+    /// paths that hold only the id (commentaries,
+    /// dictionaries, lexicons share the module store).
+    func invalidateIndexCache(id: String) {
+        fingerprintCache[id] = nil
         hasIndexCache = hasIndexCache.filter {
-            !$0.key.hasPrefix(version.id + "|")
+            !$0.key.hasPrefix(id + "|")
         }
     }
 

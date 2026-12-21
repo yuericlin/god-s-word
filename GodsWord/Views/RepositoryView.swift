@@ -195,9 +195,11 @@ struct RepositoryView: View {
             // Install off the main thread: unpacking a package must never
             // freeze the page.
             let store = self.store
-            _ = try await Task.detached(priority: .userInitiated) {
+            let installed = try await Task.detached(priority: .userInitiated) {
                 try store.install(packageData: data, moduleID: id)
             }.value
+            SearchIndexService.shared.invalidateIndexCache(
+                for: .sword(installed))
             // Tag the module with the source it was downloaded from so it
             // appears under that source in the library.
             BibleSourceStore.shared.setSourceID(selectedSourceID, forModule: mod.id)
@@ -404,9 +406,11 @@ struct CommentaryRepositoryView: View {
             // Install off the main thread: unpacking a package must never
             // freeze the page.
             let store = self.store
-            _ = try await Task.detached(priority: .userInitiated) {
+            let installed = try await Task.detached(priority: .userInitiated) {
                 try store.install(packageData: data, moduleID: id)
             }.value
+            SearchIndexService.shared.invalidateIndexCache(
+                for: .sword(installed))
             // Tag the module with the source it was downloaded from.
             BibleSourceStore.shared.setSourceID(selectedSourceID, forModule: mod.id)
             installedIDs.insert(mod.id)
@@ -613,9 +617,11 @@ struct DictionaryRepositoryView: View {
             // Install off the main thread: unpacking a package must never
             // freeze the page.
             let store = self.store
-            _ = try await Task.detached(priority: .userInitiated) {
+            let installed = try await Task.detached(priority: .userInitiated) {
                 try store.install(packageData: data, moduleID: id)
             }.value
+            SearchIndexService.shared.invalidateIndexCache(
+                for: .sword(installed))
             // Tag the module with the source it was downloaded from.
             BibleSourceStore.shared.setSourceID(selectedSourceID, forModule: mod.id)
             installedIDs.insert(mod.id)

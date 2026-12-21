@@ -2113,6 +2113,7 @@ struct CommentaryModulePicker: View {
 
     private func delete(_ mod: CommentaryModule) {
         try? store.delete(mod.id)
+        SearchIndexService.shared.invalidateIndexCache(id: mod.id)
         Task { await ModuleLoader.shared.evict(mod.id) }
         if personalData.commentaryModuleID == mod.id {
             personalData.commentaryModuleID = ""
@@ -2345,6 +2346,7 @@ struct DictionarySettingsView: View {
 
     private func delete(_ mod: InstalledModule) {
         try? store.delete(mod.id)
+        SearchIndexService.shared.invalidateIndexCache(id: mod.id)
         if personalData.dictionaryHebrewID == mod.id {
             personalData.dictionaryHebrewID = ""
         }
