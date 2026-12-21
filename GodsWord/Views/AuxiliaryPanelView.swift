@@ -100,16 +100,25 @@ struct ScrollFractionKey: PreferenceKey {
 /// verse whose top has reached `threshold` (just past the
 /// scroll view's top padding), or the first verse when none has.
 func topVisibleVerse(frames: [Int: CGFloat], threshold: CGFloat) -> Int? {
-    let sorted = frames.sorted { $0.value < $1.value }
-    var top: Int? = nil
-    for (verse, minY) in sorted {
-        if minY <= threshold {
-            top = verse
-        } else {
-            break
+    // Single pass (runs per scroll frame): the verse with
+    // the greatest top still at or above the threshold, or
+    // the verse with the smallest top when none has
+    // reached it. Ties keep the smaller verse, matching
+    // the old sorted scan's first hit.
+    var top: (verse: Int, minY: CGFloat)? = nil
+    var first: (verse: Int, minY: CGFloat)? = nil
+    for (verse, minY) in frames {
+        if first == nil || minY < first!.minY
+            || (minY == first!.minY && verse < first!.verse) {
+            first = (verse, minY)
+        }
+        if minY <= threshold,
+           top == nil || minY > top!.minY
+            || (minY == top!.minY && verse < top!.verse) {
+            top = (verse, minY)
         }
     }
-    return top ?? sorted.first?.key
+    return top?.verse ?? first?.verse
 }
 
 /// A reading text's scroll fraction from its frame in the
@@ -188,6 +197,7 @@ struct AuxiliaryPanelView: View {
     @EnvironmentObject private var personalData: PersonalData
     @Environment(\.moduleStore) private var store
     @State private var tab: PanelTab = .notes
+    @State private var hasExpanded = false
     @State private var notesSubTab: NotesSubTab = .recents
     @State private var commentaryScope: PanelScope = .verse
     @State private var editorItem: EditorItem?
@@ -294,9 +304,21 @@ struct AuxiliaryPanelView: View {
     var body: some View {
         // Collapsed, the panel renders nothing: the only trace is the
         // up-arrow button in the reader's bottom bar (REQ-AP-1).
-        if !collapsed {
-            expandedBody
+        // Kept alive while collapsed (zero height, hidden)
+        // so expanding does not recreate and reload the
+        // tab content (Dec 20, 2026 performance).
+        Group {
+            if hasExpanded || !collapsed {
+                expandedBody
+            }
         }
+            .frame(height: collapsed ? 0 : nil)
+            .opacity(collapsed ? 0 : 1)
+            .clipped()
+            .allowsHitTesting(!collapsed)
+            .onChange(of: collapsed) {
+                if !collapsed { hasExpanded = true }
+            }
     }
 
     /// Swipe from the panel's header toward its exit edge to
@@ -439,6 +461,9 @@ struct AuxiliaryPanelView: View {
         } label: {
             Label("Add Note", systemImage: "square.and.pencil")
                 .font(.subheadline)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.primary.opacity(0.24)))
         }
     }
 
@@ -461,6 +486,9 @@ struct AuxiliaryPanelView: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Color.primary.opacity(0.24)))
         }
     }
 
@@ -489,11 +517,17 @@ struct AuxiliaryPanelView: View {
     @ViewBuilder
     private var strongsTitle: some View {
         if let source = strongsSource {
+            Text(verseReference)
+                .font(.callout)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
             if source.id == history.version.id {
-                strongsTitleText(source: source)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+                Text(source.shortLabel)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.primary.opacity(0.24)))
             } else {
                 Menu {
                     Picker("Strong's source", selection: Binding(
@@ -505,24 +539,18 @@ struct AuxiliaryPanelView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        strongsTitleText(source: source)
+                    HStack(spacing: 2) {
+                        Text(source.shortLabel)
                         Image(systemName: "chevron.down").font(.caption2)
                     }
-                    .font(.callout)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.primary.opacity(0.24)))
                 }
             }
         }
-    }
-
-    /// The Strong's title's text: "{version} - {reference}",
-    /// the version in secondary, the reference in primary —
-    /// the Parallel title's coloring (REQ-PA-1).
-    private func strongsTitleText(source: BibleVersion) -> Text {
-        Text("\(source.shortLabel) - ").foregroundColor(.secondary)
-            + Text(verseReference).foregroundColor(.primary)
     }
 
     /// Clears the reading history (the Recents mode's
@@ -532,6 +560,9 @@ struct AuxiliaryPanelView: View {
             personalData.clearHistory()
         } label: {
             Label("Clear", systemImage: "trash")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.primary.opacity(0.24)))
         }
         .font(.subheadline)
     }
@@ -572,7 +603,7 @@ struct AuxiliaryPanelView: View {
             VStack(spacing: 0) {
                 controlRow
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) {
-                        tabBarHeight = $0
+                        if tabBarHeight != $0 { tabBarHeight = $0 }
                     }
 
                 Group {
@@ -2091,6 +2122,7 @@ struct CommentaryModulePicker: View {
 
     private func delete(_ mod: CommentaryModule) {
         try? store.delete(mod.id)
+        SearchIndexService.shared.invalidateIndexCache(id: mod.id)
         Task { await ModuleLoader.shared.evict(mod.id) }
         if personalData.commentaryModuleID == mod.id {
             personalData.commentaryModuleID = ""
@@ -2323,6 +2355,7 @@ struct DictionarySettingsView: View {
 
     private func delete(_ mod: InstalledModule) {
         try? store.delete(mod.id)
+        SearchIndexService.shared.invalidateIndexCache(id: mod.id)
         if personalData.dictionaryHebrewID == mod.id {
             personalData.dictionaryHebrewID = ""
         }
@@ -2832,7 +2865,10 @@ private struct ParallelChapterView: View {
     @State private var applyGeneration = 0
     /// The verse currently at this view's top.
     @State private var topVerse = 1
-    @State private var viewSize: CGSize = .zero
+    /// Viewport height, read imperatively by the sync
+    /// fraction reporter; non-observed so panel resizes
+    /// don't invalidate the chapter (audit finding 3).
+    @State private var geometry = ReaderGeometryBox()
 
     /// Strong's numbers show exactly when the reader would
     /// show them for this version (the reader's own rule).
@@ -2903,7 +2939,7 @@ private struct ParallelChapterView: View {
                                     .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
-                                                    enabled: sync != nil)
+                                                    enabled: syncIsActive)
                                     .font(.system(size: personalData.fontSize, design: .serif))
                                     .lineSpacing(6)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2919,7 +2955,7 @@ private struct ParallelChapterView: View {
                                     .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
-                                                    enabled: sync != nil)
+                                                    enabled: syncIsActive)
                                     .font(.system(size: personalData.fontSize, design: .serif))
                                     .lineSpacing(6)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2967,20 +3003,22 @@ private struct ParallelChapterView: View {
                     // Sync reporting in paragraph mode: the
                     // text's scroll fraction in this view.
                     .background {
-                        if sync != nil {
+                        if syncIsActive {
                             GeometryReader { geo in
                                 Color.clear.preference(
                                     key: ScrollFractionKey.self,
                                     value: scrollFraction(
                                         frame: geo.frame(in: .named("parallelReading")),
-                                        viewportHeight: viewSize.height))
+                                        viewportHeight: geometry.viewportHeight))
                             }
                         }
                     }
                     .padding()
             }
             .coordinateSpace(name: "parallelReading")
-            .onGeometryChange(for: CGSize.self, of: \.size) { viewSize = $0 }
+            .onGeometryChange(for: CGSize.self, of: \.size) {
+                geometry.viewportHeight = $0.height
+            }
             .onPreferenceChange(ScrollFractionKey.self) { fraction in
                 if let fraction {
                     reportTop(verseAtScrollFraction(fraction))
@@ -3379,16 +3417,3 @@ private struct ParallelSettingsSheet: View {
     }
 }
 
-/// Conditional text selection: .enabled and .disabled are
-/// different types, so a ternary does not compile.
-struct SelectableText: ViewModifier {
-    let enabled: Bool
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.textSelection(.enabled)
-        } else {
-            content.textSelection(.disabled)
-        }
-    }
-}

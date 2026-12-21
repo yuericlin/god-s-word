@@ -414,16 +414,8 @@ struct BookmarksPanel: View {
     @State private var activeSheet: PanelSheet?
 
     var body: some View {
+        NavigationStack {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Bookmarks").font(.headline)
-                Spacer()
-                Button { showing = false } label: {
-                    Image(systemName: "xmark")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding()
 
             // Horizontal ribbons, one per bookmark, showing name plus book and chapter.
             BookmarkRibbonsRow(
@@ -441,13 +433,26 @@ struct BookmarksPanel: View {
                     .padding(.vertical, 8)
             }
 
-            Spacer()
-
-            HStack {
-                Button("Add Bookmark") { addBookmark() }
-                Spacer()
+            Button { addBookmark() } label: {
+                Label("New Bookmark", systemImage: "plus.circle")
+                    .foregroundStyle(.blue)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Capsule()
+                        .fill(Color.primary.opacity(0.24)))
             }
             .padding()
+
+            Spacer()
+        }
+        .navigationTitle("Bookmarks")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { showing = false }
+            }
+        }
         }
         .frame(width: 300)
         .frame(maxHeight: .infinity)

@@ -93,5 +93,8 @@ public final class StrongsService: @unchecked Sendable {
             throw StrongsServiceError.downloadFailed
         }
         try store.install(packageData: [UInt8](data), moduleID: moduleID)
+        await MainActor.run {
+            SearchIndexService.shared.invalidateIndexCache(id: moduleID)
+        }
     }
 }

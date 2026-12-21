@@ -21,6 +21,17 @@ let readingColumnWidth: CGFloat = 720
     UIDevice.current.userInterfaceIdiom == .pad
 }
 
+/// Imperatively-read geometry, kept out of @State so
+/// per-frame writes during animations (drawer slide,
+/// panel resize) don't invalidate the reader and rebuild
+/// the chapter (Dec 20, 2026 audit, finding 3). Held in
+/// @State only for lifetime; mutating its properties
+/// publishes nothing.
+final class ReaderGeometryBox {
+    var readerFrame: CGRect = .zero
+    var viewportHeight: CGFloat = 0
+}
+
 struct ReaderView: View {
     let history: ReadingHistory
 
@@ -53,11 +64,17 @@ struct ReaderView: View {
     /// Read-aloud playback for the chapter on screen (REQ-RA).
     @State private var speech = SpeechService()
     @State private var availableVersions: [BibleVersion] = []
-    @State private var viewSize: CGSize = .zero
-    /// The reader's frame in window coordinates. The swipe observer
-    /// reports window coordinates; this is what converts them into
-    /// the reader's own start zones (REQ-GS-2).
-    @State private var readerFrame: CGRect = .zero
+    /// Scroll-view width, read by the bottom capsule's
+    /// width cap. Width alone is @State: it changes only
+    /// on rotation/resize, unlike the height, which moves
+    /// through panel animations and lives in the box.
+    @State private var viewWidth: CGFloat = 0
+    /// The reader's frame in window coordinates (the swipe
+    /// observer reports window coordinates; this converts
+    /// them into the reader's own start zones, REQ-GS-2)
+    /// and the scroll viewport's height — both read
+    /// imperatively, so they live in the non-observed box.
+    @State private var geometry = ReaderGeometryBox()
     /// This view's total size, measured on the root stack:
     /// the height is passed to the auxiliary panel (the
     /// expanded panel is the Panel size setting's share of
@@ -100,9 +117,8 @@ struct ReaderView: View {
     @State private var showingBookNoteEditor = false
     @State private var showingCompare = false
     @State private var showingAssignBookmark = false
-    @State private var selectingText = false
     /// The verse the Assign sheet targets: nil for a chapter
-    /// target (the long-press menu), the selection's target
+    /// target (the bottom bar), the selection's target
     /// verse for the selection bar's Bookmark action
     /// (REQ-BM-13).
     @State private var assignVerse: Int?
@@ -215,6 +231,9 @@ struct ReaderView: View {
             if showingSettings {
                 settingsDrawer
             }
+            if showingBookmarks {
+                bookmarksDrawer
+            }
             NavigationStack {
             ZStack {
             Group {
@@ -235,16 +254,10 @@ struct ReaderView: View {
                 }
             }
             .onGeometryChange(for: CGSize.self, of: \.size) {
-                rootWidth = $0.width
-                rootHeight = $0.height
+                if rootWidth != $0.width { rootWidth = $0.width }
+                if rootHeight != $0.height { rootHeight = $0.height }
             }
             .animation(.easeInOut(duration: 0.25), value: sideBySide)
-            .animation(.easeInOut(duration: 0.25), value: panelCollapsed)
-            // The bookmarks panel overlays the whole reader —
-            // reading view and auxiliary panel alike — from
-            // outside their layout stack, so showing or hiding
-            // it never resizes either view (REQ-BP-7).
-            bookmarksOverlay
             }
             }
             // Overlay before offset: attached after, its tap
@@ -252,18 +265,24 @@ struct ReaderView: View {
             // swallowed taps meant for the panel (gear,
             // handle) as close-the-panel taps.
             .overlay {
-                if showingSettings {
+                if showingSettings || showingBookmarks {
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { showingSettings = false }
+                        .onTapGesture {
+                            showingSettings = false
+                            showingBookmarks = false
+                        }
                 }
             }
-            .offset(x: showingSettings ? panelWidth : 0)
-            .shadow(color: .black.opacity(showingSettings ? 0.25 : 0),
-                    radius: 12, x: -4)
+            .offset(x: showingSettings ? panelWidth
+                    : showingBookmarks ? -300 : 0)
+            .shadow(color: .black.opacity(
+                        showingSettings || showingBookmarks
+                            ? 0.25 : 0),
+                    radius: 12, x: showingBookmarks ? 4 : -4)
             .animation(.easeInOut(duration: 0.25), value: showingSettings)
+            .animation(.easeInOut(duration: 0.25), value: showingBookmarks)
         }
-        .animation(.easeInOut(duration: 0.25), value: showingBookmarks)
         // The swipe guard (EdgeNavigation) is permanent; the
         // reader arms its handler while it is on screen and
         // clears it when it leaves, so reports never reach a
@@ -306,6 +325,11 @@ struct ReaderView: View {
         case "verse":
             // Tapping a verse's words toggles its selection.
             if let host = url.host, let n = Int(host) {
+                // A verse tap also dismisses any free text
+                // selection and its system bar (Dec 21, 2026).
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil, from: nil, for: nil)
                 toggleSelection(n)
                 return .handled
             }
@@ -335,7 +359,7 @@ struct ReaderView: View {
         ScrollView {
             chapterTextStack
         }
-        .onChange(of: history.chapter) { selectingText = false; proxy.scrollTo("top", anchor: .top) }
+        .onChange(of: history.chapter) { proxy.scrollTo("top", anchor: .top) }
         .onChange(of: scrollTargetVerse) {
             guard let target = scrollTargetVerse else { return }
             scrollTargetVerse = nil
@@ -348,7 +372,10 @@ struct ReaderView: View {
                 proxy.scrollTo("frac-\(i)", anchor: .center)
             }
         }
-        .onGeometryChange(for: CGSize.self, of: \.size) { viewSize = $0 }
+        .onGeometryChange(for: CGSize.self, of: \.size) {
+            if viewWidth != $0.width { viewWidth = $0.width }
+            geometry.viewportHeight = $0.height
+        }
         // Sync mode (REQ-PA-2): report this view's top verse to
         // the shared anchor, and follow the anchor when the
         // parallel view moved it. Both directions are inert
@@ -423,50 +450,24 @@ struct ReaderView: View {
         return verses[verses.count - 1].verse
     }
 
-    @ViewBuilder private var chapterTextStack: some View {
-        if selectingText {
-            chapterStackContent
-                // Copy or a tap elsewhere leaves selection
-                // mode (REQ-RS-9).
-                .onReceive(NotificationCenter.default.publisher(
-                    for: UIPasteboard.changedNotification)) { _ in
-                    selectingText = false
-                }
-                .simultaneousGesture(TapGesture().onEnded {
-                    selectingText = false
-                })
-        } else {
-            chapterStackContent.contextMenu {
-                Button { selectingText = true } label: {
-                    Label("Select Text", systemImage: "text.cursor")
-                        .foregroundStyle(.blue)
-                }
-                Button { openChapterNoteEditor() } label: {
-                    Label("Add Note", systemImage: "square.and.pencil")
-                        .foregroundStyle(.blue)
-                }
-                Button {
-                    assignVerse = nil
-                    showingAssignBookmark = true
-                } label: {
-                    Label("Assign Bookmark", systemImage: "bookmark")
-                        .foregroundStyle(.blue)
-                }
-            }
-        }
+    /// The main text is always directly selectable
+    /// (REQ-RS-9): long-press selects, no select mode.
+    private var chapterTextStack: some View {
+        chapterStackContent
     }
 
     private var chapterStackContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let ctx = chapterRenderContext()
+        return VStack(alignment: .leading, spacing: 12) {
             Color.clear.frame(height: 0).id("top")
             if personalData.verseByVerse {
                 if useStrongs {
-                    tokenVerseRows
+                    tokenVerseRows(ctx: ctx)
                 } else {
-                    plainVerseRows
+                    plainVerseRows(ctx: ctx)
                 }
             } else {
-                paragraphText
+                paragraphText(ctx: ctx)
             }
         }
         .padding()
@@ -476,32 +477,32 @@ struct ReaderView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var tokenVerseRows: some View {
+    private func tokenVerseRows(ctx: ChapterRenderContext) -> some View {
         ForEach(verseTokens, id: \.verse) { v in
             Group {
                 if let heading = headings[v.verse] {
                     headingRow(heading)
                 }
-                Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
+                Text(attributedVerseTokens(number: v.verse, tokens: v.tokens, ctx: ctx))
                     .id("v\(v.verse)")
                     .reportVerseTop(v.verse, space: "mainReading",
                                     enabled: parallelSync.active)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .lineSpacing(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(SelectableText(enabled: selectingText))
+                    .textSelection(.enabled)
             }
         }
     }
 
-    private var plainVerseRows: some View {
+    private func plainVerseRows(ctx: ChapterRenderContext) -> some View {
         ForEach(verses, id: \.verse) { v in
             Group {
                 if let heading = headings[v.verse] {
                     headingRow(heading)
                 }
-                Text(attributedVerse(number: v.verse, text: v.text))
-                    .modifier(SelectableText(enabled: selectingText))
+                Text(attributedVerse(number: v.verse, text: v.text, ctx: ctx))
+                    .textSelection(.enabled)
                     .id("v\(v.verse)")
                     .reportVerseTop(v.verse, space: "mainReading",
                                     enabled: parallelSync.active)
@@ -512,11 +513,11 @@ struct ReaderView: View {
         }
     }
 
-    private var paragraphText: some View {
+    private func paragraphText(ctx: ChapterRenderContext) -> some View {
         // Paragraph mode: no paragraph info in the modules,
         // so the whole chapter flows as one paragraph.
-        Text(useStrongs ? attributedParagraphTokens() : attributedParagraph())
-            .modifier(SelectableText(enabled: selectingText))
+        Text(useStrongs ? attributedParagraphTokens(ctx: ctx) : attributedParagraph(ctx: ctx))
+            .textSelection(.enabled)
             .font(.system(size: personalData.fontSize, design: .serif))
             .lineSpacing(6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -545,7 +546,7 @@ struct ReaderView: View {
                             key: ScrollFractionKey.self,
                             value: scrollFraction(
                                 frame: geo.frame(in: .named("mainReading")),
-                                viewportHeight: viewSize.height))
+                                viewportHeight: geometry.viewportHeight))
                     }
                 }
             }
@@ -575,16 +576,15 @@ struct ReaderView: View {
         }
     }
 
-    /// Slide-in bookmarks panel, opened with a right-edge swipe.
-    @ViewBuilder private var bookmarksOverlay: some View {
-        if showingBookmarks {
-            Color.black.opacity(0.25)
-                .ignoresSafeArea()
-                .onTapGesture { showingBookmarks = false }
-            BookmarksPanel(history: history, showing: $showingBookmarks)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .transition(.move(edge: .trailing))
-        }
+    /// Bookmarks panel behind the reader's trailing edge,
+    /// revealed by pushing the main view left — the mirror
+    /// of the settings drawer (Dec 21, 2026). Opened with a
+    /// right-edge swipe; closes with Done, a tap on the
+    /// pushed reader, or a right swipe in the panel.
+    private var bookmarksDrawer: some View {
+        BookmarksPanel(history: history, showing: $showingBookmarks)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: .trailing)
     }
 
     private var readerContent: some View {
@@ -593,7 +593,9 @@ struct ReaderView: View {
             ribbonsOverlay
         }
         .animation(.easeInOut(duration: 0.25), value: showingSettings)
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { readerFrame = $0 }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
+            geometry.readerFrame = $0
+        }
         .background(ReaderSwipeGesture(onSwipe: handleReaderSwipe).frame(width: 0, height: 0))
         .navigationBarTitleDisplayMode(.inline)
         .edgeNavigation(onForward: {
@@ -660,7 +662,7 @@ struct ReaderView: View {
                     }
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+                .frame(height: 44)
                 .background(Capsule().fill(Color.primary.opacity(0.24)))
             }
         }
@@ -825,15 +827,15 @@ struct ReaderView: View {
     /// reader swipes at all.
     private func handleReaderSwipe(start: CGPoint, translation: CGSize) {
         guard !showingSettings && !showingBookmarks else { return }
-        guard readerFrame.width > 0 else { return }
-        let localX = start.x - readerFrame.minX
-        let localY = start.y - readerFrame.minY
-        guard localX >= 0, localX <= readerFrame.width,
-              localY >= 0, localY < readerFrame.height - 80
+        guard geometry.readerFrame.width > 0 else { return }
+        let localX = start.x - geometry.readerFrame.minX
+        let localY = start.y - geometry.readerFrame.minY
+        guard localX >= 0, localX <= geometry.readerFrame.width,
+              localY >= 0, localY < geometry.readerFrame.height - 80
         else { return }
         switch ReaderSwipeZones.action(
             startX: localX,
-            viewWidth: readerFrame.width,
+            viewWidth: geometry.readerFrame.width,
             translationWidth: translation.width,
             translationHeight: translation.height)
         {
@@ -956,21 +958,81 @@ struct ReaderView: View {
         history.chapter = c
     }
 
-    private func attributedVerse(number: Int, text: String) -> AttributedString {
+    /// Per-render chapter context (Dec 20, 2026 audit,
+    /// finding 2): bookmarks, notes, and highlights grouped
+    /// by verse in one pass each, so per-verse painters
+    /// look up instead of rescanning all user data (and
+    /// re-parsing every note key) for every verse.
+    private struct ChapterRenderContext {
+        var highlighted: Set<Int> = []
+        var bookmarkFlags: [Int: [Bookmark]] = [:]
+        var noteFlags: [Int: [NoteFlag]] = [:]
+        var noteCoverage: Set<Int> = []
+
+        func prefixLength(_ verse: Int) -> Int {
+            let flags = bookmarkFlags[verse]?.count ?? 0
+            let notes = noteFlags[verse]?.count ?? 0
+            return "\(verse) ".count + flags + notes
+                + (flags > 0 && notes > 0 ? 1 : 0) + 1
+        }
+    }
+
+    private func chapterRenderContext() -> ChapterRenderContext {
+        var ctx = ChapterRenderContext()
+        ctx.highlighted = personalData.highlightedVerses(
+            testament: history.testament, book: history.book,
+            chapter: history.chapter)
+        for mark in personalData.bookmarks
+        where mark.isAt(testament: history.testament,
+                        book: history.book,
+                        chapter: history.chapter) {
+            // A chapter-level flag sits at verse 1 (REQ-BM-17).
+            ctx.bookmarkFlags[mark.verse ?? 1, default: []].append(mark)
+        }
+        var noteKeys: [Int: [String]] = [:]
+        for key in personalData.verseNotes.keys {
+            guard let parsed = NoteKey.parse(key),
+                  parsed.testament == history.testament,
+                  parsed.book == history.book,
+                  parsed.chapter == history.chapter else { continue }
+            noteKeys[parsed.verse, default: []].append(key)
+            ctx.noteCoverage.formUnion(parsed.scope)
+        }
+        let hasBookNote = personalData.bookNote(
+            forKey: currentBookNoteKey) != nil
+        let hasChapterNote = personalData.chapterNote(
+            forKey: currentChapterNoteKey) != nil
+        var flagVerses = Set(noteKeys.keys)
+        flagVerses.insert(1)
+        for verse in flagVerses {
+            ctx.noteFlags[verse] = NoteFlagLogic.flags(
+                isBookStart: history.chapter == 1 && verse == 1,
+                isChapterStart: verse == 1,
+                hasBookNote: hasBookNote,
+                hasChapterNote: hasChapterNote,
+                verseNoteKeys: noteKeys[verse] ?? [])
+        }
+        return ctx
+    }
+
+    private func attributedVerse(number: Int, text: String,
+                                 ctx: ChapterRenderContext)
+        -> AttributedString
+    {
         var out = attributedVerseNumber(number)
-        out += attributedMarks(for: number)
+        out += attributedMarks(for: number, ctx: ctx)
         out += AttributedString(" ")
         out += AttributedString(text)
         // Invisible verse:// link makes the verse tappable for selection
         // without changing how it renders. Runs that already have a link
         // (the note flags) keep theirs.
         applyVerseLink(to: &out, verse: number)
-        applyRedLetters(to: &out, verse: number)
-        applyHighlight(to: &out, verse: number)
-        applyRedLetterHighlight(to: &out, verse: number)
+        applyRedLetters(to: &out, verse: number, ctx: ctx)
+        applyHighlight(to: &out, verse: number, ctx: ctx)
+        applyRedLetterHighlight(to: &out, verse: number, ctx: ctx)
         applySelectionHighlight(to: &out, verse: number)
-        applyNoteUnderline(to: &out, verse: number)
-        insertSpeakerLabels(into: &out, verse: number)
+        applyNoteUnderline(to: &out, verse: number, ctx: ctx)
+        insertSpeakerLabels(into: &out, verse: number, ctx: ctx)
         return out
     }
 
@@ -992,9 +1054,11 @@ struct ReaderView: View {
     /// down, so a highlighted or selected verse's band runs
     /// unbroken through its labels. Labels take no note
     /// underline — they are apparatus, not verse text.
-    private func insertSpeakerLabels(into attr: inout AttributedString, verse: Int) {
+    private func insertSpeakerLabels(into attr: inout AttributedString,
+                                     verse: Int,
+                                     ctx: ChapterRenderContext) {
         guard let labels = speakerLabels[verse] else { return }
-        let prefix = versePrefixLength(verse)
+        let prefix = ctx.prefixLength(verse)
         for label in labels.reversed() {
             let pos = prefix + label.offset
             guard pos <= attr.characters.count else { continue }
@@ -1013,7 +1077,7 @@ struct ReaderView: View {
             run.underlineStyle = []
             if selectedVerses.contains(verse) {
                 run.backgroundColor = UIColor(red: 0.53, green: 0.81, blue: 0.98, alpha: 0.55)
-            } else if highlightedInChapter.contains(verse) {
+            } else if ctx.highlighted.contains(verse) {
                 run.backgroundColor = UIColor(red: 1.0, green: 0.9, blue: 0.0, alpha: 0.65)
             }
             attr.insert(run, at: attr.index(attr.startIndex, offsetByCharacters: pos))
@@ -1039,7 +1103,7 @@ struct ReaderView: View {
     /// stay inline; verses are joined with spaces. A verse with a section
     /// heading starts a new line block: heading on its own line, then
     /// the verse (REQ-RS-5).
-    private func attributedParagraph() -> AttributedString {
+    private func attributedParagraph(ctx: ChapterRenderContext) -> AttributedString {
         var out = AttributedString("")
         for (i, v) in verses.enumerated() {
             if let heading = headings[v.verse] {
@@ -1047,9 +1111,9 @@ struct ReaderView: View {
                 out += attributedHeading(heading)
                 out += AttributedString("\n")
             } else if i > 0 {
-                out += paragraphJoin(after: verses[i - 1].verse, before: v.verse)
+                out += paragraphJoin(after: verses[i - 1].verse, before: v.verse, ctx: ctx)
             }
-            out += attributedVerse(number: v.verse, text: v.text)
+            out += attributedVerse(number: v.verse, text: v.text, ctx: ctx)
         }
         return out
     }
@@ -1069,9 +1133,12 @@ struct ReaderView: View {
     /// Verse text from segments, with Strong's numbers after the segment
     /// they belong to. Segments concatenate directly (they already carry
     /// their spacing); numbers render small and raised.
-    private func attributedVerseTokens(number: Int, tokens: [WordToken]) -> AttributedString {
+    private func attributedVerseTokens(number: Int, tokens: [WordToken],
+                                       ctx: ChapterRenderContext)
+        -> AttributedString
+    {
         var out = attributedVerseNumber(number)
-        out += attributedMarks(for: number)
+        out += attributedMarks(for: number, ctx: ctx)
         out += AttributedString(" ")
         // Character ranges of the Jesus-speech tokens, for the
         // blue-gray highlight background (REQ-HL-2): the Strong's
@@ -1132,8 +1199,8 @@ struct ReaderView: View {
         }
         // Verse link skips the Strong's numbers and the verse number (already linked).
         applyVerseLink(to: &out, verse: number)
-        applyHighlight(to: &out, verse: number)
-        if highlightedInChapter.contains(number) {
+        applyHighlight(to: &out, verse: number, ctx: ctx)
+        if ctx.highlighted.contains(number) {
             for range in jesusRanges {
                 guard range.start < range.end,
                       range.end <= out.characters.count else { continue }
@@ -1146,14 +1213,14 @@ struct ReaderView: View {
             // (REQ-HL-2), as in the plain path.
             if let first = jesusRanges.first,
                first.start == firstTextStart {
-                let prefix = versePrefixLength(number)
+                let prefix = ctx.prefixLength(number)
                 let r = out.index(out.startIndex, offsetByCharacters: 0)
                     ..< out.index(out.startIndex, offsetByCharacters: prefix)
                 out[r].backgroundColor = Self.redLetterHighlightColor
             }
         }
         applySelectionHighlight(to: &out, verse: number)
-        applyNoteUnderline(to: &out, verse: number)
+        applyNoteUnderline(to: &out, verse: number, ctx: ctx)
         // Labels are apparatus, not verse text: they take no
         // note underline (the plain path inserts them after
         // the underline painter; here their ranges are cleared
@@ -1171,7 +1238,7 @@ struct ReaderView: View {
     /// Whole chapter as one flowing paragraph from word tokens.
     /// Section headings break the flow exactly as in
     /// `attributedParagraph()` (REQ-RS-5).
-    private func attributedParagraphTokens() -> AttributedString {
+    private func attributedParagraphTokens(ctx: ChapterRenderContext) -> AttributedString {
         var out = AttributedString("")
         for (i, v) in verseTokens.enumerated() {
             if let heading = headings[v.verse] {
@@ -1179,9 +1246,9 @@ struct ReaderView: View {
                 out += attributedHeading(heading)
                 out += AttributedString("\n")
             } else if i > 0 {
-                out += paragraphJoin(after: verseTokens[i - 1].verse, before: v.verse)
+                out += paragraphJoin(after: verseTokens[i - 1].verse, before: v.verse, ctx: ctx)
             }
-            out += attributedVerseTokens(number: v.verse, tokens: v.tokens)
+            out += attributedVerseTokens(number: v.verse, tokens: v.tokens, ctx: ctx)
         }
         return out
     }
@@ -1202,9 +1269,12 @@ struct ReaderView: View {
     /// the ❐, which is not in the reading serif and borrows
     /// the larger Zapf Dingbats square only when separated
     /// from a flag (device-diagnosed Dec 11, 2026).
-    private func attributedMarks(for verse: Int) -> AttributedString {
-        var out = attributedBookmarkFlags(for: verse)
-        let notes = attributedNoteFlags(for: verse)
+    private func attributedMarks(for verse: Int,
+                                 ctx: ChapterRenderContext)
+        -> AttributedString
+    {
+        var out = attributedBookmarkFlags(for: verse, ctx: ctx)
+        let notes = attributedNoteFlags(for: verse, ctx: ctx)
         if !out.characters.isEmpty && !notes.characters.isEmpty {
             out += AttributedString(" ")
         }
@@ -1217,9 +1287,12 @@ struct ReaderView: View {
     /// bookmark's color — a chapter-level bookmark's flag
     /// sits at verse 1 — drawn at the reading size, on the
     /// text's baseline, before the note marks (REQ-NT-5).
-    private func attributedBookmarkFlags(for verse: Int) -> AttributedString {
+    private func attributedBookmarkFlags(for verse: Int,
+                                         ctx: ChapterRenderContext)
+        -> AttributedString
+    {
         var out = AttributedString("")
-        for mark in bookmarkFlags(for: verse) {
+        for mark in ctx.bookmarkFlags[verse] ?? [] {
             var run = AttributedString("⚑")
             run.font = .system(size: personalData.fontSize, design: .serif)
             run.foregroundColor = mark.color
@@ -1229,27 +1302,17 @@ struct ReaderView: View {
         return out
     }
 
-    /// The bookmarks whose flag shows at a verse
-    /// (REQ-BM-17), in the stored bookmark order: the
-    /// verse's own bookmarks, plus the chapter's at verse 1.
-    private func bookmarkFlags(for verse: Int) -> [Bookmark] {
-        personalData.bookmarks.filter {
-            $0.isAt(testament: history.testament, book: history.book,
-                    chapter: history.chapter, verse: verse)
-                || (verse == 1 && $0.isAt(testament: history.testament,
-                        book: history.book, chapter: history.chapter,
-                        verse: nil))
-        }
-    }
-
     /// The note marks after a verse number (REQ-NT-5): one blue
     /// ❐ per note covering the verse — its own note, plus the
     /// chapter's at verse 1 and the book's at chapter 1 verse 1 —
     /// each tappable to open its note (REQ-NT-6). The marks are
     /// drawn at the reading size, on the text's baseline.
-    private func attributedNoteFlags(for verse: Int) -> AttributedString {
+    private func attributedNoteFlags(for verse: Int,
+                                     ctx: ChapterRenderContext)
+        -> AttributedString
+    {
         var out = AttributedString("")
-        for flag in noteFlags(for: verse) {
+        for flag in ctx.noteFlags[verse] ?? [] {
             var run = AttributedString("❐")
             run.font = .system(size: personalData.fontSize, design: .serif)
             run.foregroundColor = .blue
@@ -1267,43 +1330,6 @@ struct ReaderView: View {
         return out
     }
 
-    /// The notes covering a verse, as flags (REQ-NT-5).
-    private func noteFlags(for verse: Int) -> [NoteFlag] {
-        NoteFlagLogic.flags(
-            isBookStart: history.chapter == 1 && verse == 1,
-            isChapterStart: verse == 1,
-            hasBookNote: personalData.bookNote(forKey: currentBookNoteKey) != nil,
-            hasChapterNote: personalData.chapterNote(forKey: currentChapterNoteKey) != nil,
-            verseNoteKeys: personalData.verseNoteKeys(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter, verse: verse))
-    }
-
-    /// Characters before a verse's text: the number run
-    /// ("\(verse) "), its bookmark flags, a separating space
-    /// when both mark groups are present (REQ-NT-5), its note
-    /// marks, and one separator space. The span-based painters
-    /// (red letters, highlights) skip exactly this prefix.
-    private func versePrefixLength(_ verse: Int) -> Int {
-        let flags = bookmarkFlags(for: verse).count
-        let notes = noteFlags(for: verse).count
-        return "\(verse) ".count + flags + notes
-            + (flags > 0 && notes > 0 ? 1 : 0) + 1
-    }
-
-    /// Whether a verse-level note's scope covers this verse
-    /// (REQ-NT-23): the note's mark sits at its anchor verse
-    /// (REQ-NT-5), but its scope can cover further verses.
-    private func verseHasNoteCoverage(_ verse: Int) -> Bool {
-        personalData.verseNotes.keys.contains { key in
-            guard let p = NoteKey.parse(key) else { return false }
-            return p.testament == history.testament
-                && p.book == history.book
-                && p.chapter == history.chapter
-                && p.scope.contains(verse)
-        }
-    }
-
     /// Dotted underline in the flag's blue under the
     /// text of a verse a verse-level note covers (REQ-NT-23), in addition
     /// to the flag itself. Only the text is underlined — never
@@ -1311,9 +1337,10 @@ struct ReaderView: View {
     /// painter: applyVerseLink clears underline styles, so an
     /// underline set earlier would be wiped.
     private func applyNoteUnderline(to attr: inout AttributedString,
-                                    verse: Int) {
-        guard verseHasNoteCoverage(verse) else { return }
-        let prefix = versePrefixLength(verse)
+                                    verse: Int,
+                                    ctx: ChapterRenderContext) {
+        guard ctx.noteCoverage.contains(verse) else { return }
+        let prefix = ctx.prefixLength(verse)
         guard prefix < attr.characters.count else { return }
         let r = attr.index(attr.startIndex, offsetByCharacters: prefix)
             ..< attr.endIndex
@@ -1385,9 +1412,10 @@ struct ReaderView: View {
     /// the number prefix is skipped exactly as in applyHighlight.
     /// No-op when the setting is off or the version's module
     /// carries no speech tags for the verse (REQ-RL-1).
-    private func applyRedLetters(to attr: inout AttributedString, verse: Int) {
+    private func applyRedLetters(to attr: inout AttributedString, verse: Int,
+                                 ctx: ChapterRenderContext) {
         guard personalData.showRedLetters, let spans = jesusSpans[verse] else { return }
-        let prefix = versePrefixLength(verse)
+        let prefix = ctx.prefixLength(verse)
         for span in spans {
             let start = prefix + span.start
             let end = prefix + span.end
@@ -1407,13 +1435,16 @@ struct ReaderView: View {
     /// (REQ-VP-1, REQ-HL-2). The blue wins, as it does on the
     /// verses themselves: a verse both highlighted and
     /// selected renders blue.
-    private func paragraphJoin(after previous: Int, before next: Int) -> AttributedString {
+    private func paragraphJoin(after previous: Int, before next: Int,
+                               ctx: ChapterRenderContext)
+        -> AttributedString
+    {
         var join = AttributedString(" ")
         if selectedVerses.contains(previous),
            selectedVerses.contains(next) {
             join.backgroundColor = UIColor(red: 0.53, green: 0.81, blue: 0.98, alpha: 0.55)
-        } else if highlightedInChapter.contains(previous),
-                  highlightedInChapter.contains(next) {
+        } else if ctx.highlighted.contains(previous),
+                  ctx.highlighted.contains(next) {
             join.backgroundColor = UIColor(red: 1.0, green: 0.9, blue: 0.0, alpha: 0.65)
         }
         return join
@@ -1428,14 +1459,15 @@ struct ReaderView: View {
     /// noted verse stays visible; the selection's sky blue,
     /// applied after this, covers the yellow while the verse
     /// is selected.
-    private func applyHighlight(to attr: inout AttributedString, verse: Int) {
-        guard highlightedInChapter.contains(verse) else { return }
+    private func applyHighlight(to attr: inout AttributedString, verse: Int,
+                                ctx: ChapterRenderContext) {
+        guard ctx.highlighted.contains(verse) else { return }
         let yellow = UIColor(red: 1.0, green: 0.9, blue: 0.0, alpha: 0.65)
         // The whole string joins the band: the number run, the
         // note flags, the separator space, and the text. Only
         // the background is painted, so the flags keep their
         // blue foreground.
-        let prefix = versePrefixLength(verse)
+        let prefix = ctx.prefixLength(verse)
         guard attr.characters.count > prefix else { return }
         attr.backgroundColor = yellow
     }
@@ -1450,11 +1482,13 @@ struct ReaderView: View {
     /// background, so the band's head matches the text it
     /// introduces; a verse opening in narration keeps the
     /// yellow head.
-    private func applyRedLetterHighlight(to attr: inout AttributedString, verse: Int) {
-        guard highlightedInChapter.contains(verse),
+    private func applyRedLetterHighlight(to attr: inout AttributedString,
+                                         verse: Int,
+                                         ctx: ChapterRenderContext) {
+        guard ctx.highlighted.contains(verse),
               personalData.showRedLetters,
               let spans = jesusSpans[verse] else { return }
-        let prefix = versePrefixLength(verse)
+        let prefix = ctx.prefixLength(verse)
         for span in spans {
             let start = prefix + span.start
             let end = prefix + span.end
@@ -1702,12 +1736,17 @@ struct ReaderView: View {
                         Label("Search", systemImage: "magnifyingglass")
                     }
                     .labelStyle(.iconOnly)
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.4))
+                        .frame(width: 1, height: bottomRowHeight * 22 / 28)
                     if !selectedVerses.isEmpty {
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.4))
-                            .frame(width: 1, height: bottomRowHeight * 22 / 28)
                         selectionActionButtons
                             .id("selectionActions")
+                    } else {
+                        // Bookmark/note without selecting a
+                        // verse first (Dec 21, 2026): they act
+                        // on the chapter.
+                        chapterActionButtons
                     }
                 }
                 .font(.system(size: bottomIconSize))
@@ -1748,8 +1787,8 @@ struct ReaderView: View {
     /// stops growing at the point where the row must scroll.
     /// Nil until the row has been measured (no constraint).
     private var bottomCapsuleWidth: CGFloat? {
-        guard bottomRowWidth > 0, viewSize.width > 0 else { return nil }
-        return min(bottomRowWidth + 36, viewSize.width - 24)
+        guard bottomRowWidth > 0, viewWidth > 0 else { return nil }
+        return min(bottomRowWidth + 36, viewWidth - 24)
     }
 
     /// The selection action buttons (Copy / Bookmark / Marker /
@@ -1764,6 +1803,66 @@ struct ReaderView: View {
     /// copied text.
     /// Tapping toggles, exactly as the old text bar did;
     /// VoiceOver keeps the actions' names.
+    /// Whether a chapter-level bookmark sits on this
+    /// chapter (verse nil).
+    private var chapterBookmarked: Bool {
+        personalData.bookmarks.contains {
+            $0.isAt(testament: history.testament, book: history.book,
+                    chapter: history.chapter, verse: nil)
+        }
+    }
+
+    private var chapterHasNote: Bool {
+        personalData.chapterNote(forKey: currentChapterNoteKey) != nil
+    }
+
+    /// Bookmark and note for the chapter, shown in the
+    /// bottom pill when no verses are selected so neither
+    /// needs a selection first (Dec 21, 2026). Same flows
+    /// as the long-press menu: assign/remove chapter
+    /// bookmark, chapter note editor. Yellow when active,
+    /// as in the selection bar.
+    @ViewBuilder
+    private var chapterActionButtons: some View {
+        if chapterBookmarked {
+            Button { confirmingUnmark = true } label: {
+                Image(systemName: "bookmark.fill")
+                    .foregroundStyle(Color.yellow)
+            }
+            .accessibilityLabel("Bookmark")
+            .confirmationDialog(
+                "Remove this bookmark?",
+                isPresented: $confirmingUnmark,
+                titleVisibility: .visible)
+            {
+                Button("Delete", role: .destructive) {
+                    unmarkSelection()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The bookmark at \(history.bookTitle) "
+                    + "\(history.chapter) will be removed.")
+            }
+        } else {
+            Button {
+                assignVerse = nil
+                showingAssignBookmark = true
+            } label: {
+                Image(systemName: "bookmark")
+            }
+            .accessibilityLabel("Bookmark")
+        }
+        Button { openChapterNoteEditor() } label: {
+            if chapterHasNote {
+                Image(systemName: "square.and.pencil")
+                    .foregroundStyle(Color.yellow)
+            } else {
+                Image(systemName: "square.and.pencil")
+            }
+        }
+        .accessibilityLabel("Note")
+    }
+
     @ViewBuilder
     private var selectionActionButtons: some View {
 

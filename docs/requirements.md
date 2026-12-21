@@ -297,15 +297,16 @@ Multiple (KJV Gen 1:1-2):
   — see bookmarks spec.)
 
 ### Actions
-- **REQ-BP-6:** "Add Bookmark" button at the bottom opens the edit sheet on a
+- **REQ-BP-6:** "New Bookmark" pill below the last ribbon opens the edit sheet on a
   new bookmark at the current chapter. The bookmark is stored only when the
   user taps Save (REQ-BM-9).
-- **REQ-BP-7:** The panel is an overlay over the whole reader — the
-  reading view and the auxiliary panel alike: it slides in over
-  them from the right, above a dim layer, and showing or hiding
-  it never changes either view's size or layout. (Until Nov 25,
-  2026 it was hosted inside the reading pane's stack, which let
-  its appearance resize both views.)
+- **REQ-BP-7:** The panel sits behind the reader's trailing edge
+  and opening it pushes the whole main view left by its 300pt
+  width — the mirror of the settings drawer (Dec 21, 2026; until
+  then it slid in over the reader above a dim layer). It is a
+  NavigationStack with an inline "Bookmarks" title and a toolbar
+  Done, like Settings. Closes with Done, a tap on the pushed
+  reader, or a right swipe in the panel.
 
 ---
 
@@ -687,16 +688,15 @@ Multiple (KJV Gen 1:1-2):
   (Dec 20, 2026). Done, tapping the pushed reader, or the
   hamburger again closes the panel.
 
-- **REQ-RS-9:** Main view long-press offers Select Text
-  with Add Note / Assign Bookmark (all blue); choosing it
-  turns selection on for the same text — the next
+- **REQ-RS-9:** All reading text is directly selectable:
   long-press selects in place with handles and the
-  standard iOS selection bar, rendering unchanged, and
-  Copy or a tap elsewhere leaves selection mode. Every
-  other surface (auxiliary parallel, commentary, reference
-  chapter, Strong's tab) is directly selectable: long-press
-  selects in place (Dec 18, 2026). Tap-to-select whole
-  verses is unchanged.
+  standard iOS selection bar, rendering unchanged — no
+  select mode or menu step on any surface (main chapter,
+  auxiliary parallel, commentary, reference chapter,
+  Strong's tab; Dec 21, 2026). Chapter bookmark and
+  chapter note live in the bottom bar. Tap-to-select
+  whole verses is unchanged.
+
 - **REQ-RS-3:** The drawer close drag is scoped to the handle only, so it never
   swallows toggle drags.
 - **REQ-RS-4:** The Strong's numbers toggle appears only when the version
