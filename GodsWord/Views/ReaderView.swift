@@ -39,6 +39,7 @@ struct ReaderView: View {
     @State private var showingSettings = false
     @State private var showingAddBible = false
     @State private var showingSearch = false
+    @State private var showingBookGrid = false
     @State private var searchSession = SearchSession()
 
     @State private var showingBookmarks = false
@@ -626,22 +627,11 @@ struct ReaderView: View {
                                 .foregroundStyle(.secondary)
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.blue)
                         }
                     }
-                    Menu {
-                        Picker("Book", selection: bookSelection) {
-                            Section("Old Testament") {
-                                ForEach(0..<39, id: \.self) { i in
-                                    Text(history.bookName(overall: i)).tag(i)
-                                }
-                            }
-                            Section("New Testament") {
-                                ForEach(39..<66, id: \.self) { i in
-                                    Text(history.bookName(overall: i)).tag(i)
-                                }
-                            }
-                        }
+                    Button {
+                        showingBookGrid = true
                     } label: {
                         HStack(spacing: 4) {
                             Text(history.bookTitle)
@@ -650,7 +640,7 @@ struct ReaderView: View {
                                 .minimumScaleFactor(0.7)
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.blue)
                         }
                     }
                     Menu {
@@ -665,10 +655,13 @@ struct ReaderView: View {
                                 .font(.headline)
                             Image(systemName: "chevron.down")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.blue)
                         }
                     }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.primary.opacity(0.24)))
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -736,6 +729,12 @@ struct ReaderView: View {
         }) {
             RepositoryView(requireInstalledVersion: true)
                 .interactiveDismissDisabled()
+        }
+        .sheet(isPresented: $showingBookGrid) {
+            BookGridSheet(history: history) { overall in
+                bookSelection.wrappedValue = overall
+                showingBookGrid = false
+            }
         }
         .sheet(isPresented: $showingSearch) {
             BibleSearchView(history: history, session: searchSession)
@@ -861,6 +860,16 @@ struct ReaderView: View {
         SettingsView(history: history, onClose: { showingSettings = false })
             .frame(width: panelWidth)
             .frame(maxHeight: .infinity)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 30)
+                    .onEnded { value in
+                        if value.translation.width < -50,
+                           abs(value.translation.width)
+                               > abs(value.translation.height) {
+                            showingSettings = false
+                        }
+                    }
+            )
     }
 
     private var chapterKey: String {
@@ -2054,3 +2063,56 @@ struct ReaderView: View {
 }
 
 /// Two-level picker sheet: books list drills into chapter grids.
+
+/// Book picker: 3-column pill grid, OT/NT sections,
+/// current book highlighted (Dec 20, 2026).
+struct BookGridSheet: View {
+    let history: ReadingHistory
+    var onSelect: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    section("Old Testament", range: 0..<39)
+                    section("New Testament", range: 39..<66)
+                }
+                .padding()
+            }
+            .navigationTitle("Books")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func section(_ title: String, range: Range<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).foregroundStyle(.secondary)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
+                                     count: 3),
+                      spacing: 10) {
+                ForEach(range, id: \.self) { i in
+                    Button {
+                        onSelect(i)
+                    } label: {
+                        Text(history.bookName(overall: i))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(i == history.overallBookIndex
+                                ? Color.accentColor.opacity(0.35)
+                                : Color(.secondarySystemBackground),
+                                        in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
