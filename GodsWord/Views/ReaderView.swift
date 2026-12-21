@@ -860,6 +860,16 @@ struct ReaderView: View {
         SettingsView(history: history, onClose: { showingSettings = false })
             .frame(width: panelWidth)
             .frame(maxHeight: .infinity)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 30)
+                    .onEnded { value in
+                        if value.translation.width < -50,
+                           abs(value.translation.width)
+                               > abs(value.translation.height) {
+                            showingSettings = false
+                        }
+                    }
+            )
     }
 
     private var chapterKey: String {
