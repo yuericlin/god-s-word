@@ -441,13 +441,20 @@ struct BookmarksPanel: View {
                     .padding(.vertical, 8)
             }
 
-            Spacer()
-
             HStack {
-                Button("Add Bookmark") { addBookmark() }
+                Button { addBookmark() } label: {
+                    Label("Add Bookmark", systemImage: "plus")
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Capsule()
+                            .fill(Color.primary.opacity(0.24)))
+                }
                 Spacer()
             }
             .padding()
+
+            Spacer()
         }
         .frame(width: 300)
         .frame(maxHeight: .infinity)

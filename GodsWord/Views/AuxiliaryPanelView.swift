@@ -461,6 +461,9 @@ struct AuxiliaryPanelView: View {
         } label: {
             Label("Add Note", systemImage: "square.and.pencil")
                 .font(.subheadline)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.primary.opacity(0.24)))
         }
     }
 
@@ -483,6 +486,9 @@ struct AuxiliaryPanelView: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Color.primary.opacity(0.24)))
         }
     }
 
@@ -554,6 +560,9 @@ struct AuxiliaryPanelView: View {
             personalData.clearHistory()
         } label: {
             Label("Clear", systemImage: "trash")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.primary.opacity(0.24)))
         }
         .font(.subheadline)
     }
