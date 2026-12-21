@@ -682,7 +682,7 @@ struct ReaderView: View {
                     }
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+                .frame(height: 44)
                 .background(Capsule().fill(Color.primary.opacity(0.24)))
             }
         }
