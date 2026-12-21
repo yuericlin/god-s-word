@@ -410,7 +410,7 @@ struct BibleSearchView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
                         if !shownExact.isEmpty {
                             if !session.fuzzyHits.isEmpty {
                                 Text("Exact matches")

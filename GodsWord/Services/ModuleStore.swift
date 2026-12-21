@@ -16,6 +16,14 @@ public struct InstalledModule: Identifiable, Sendable, Equatable {
 public final class ModuleStore: Sendable {
     public let baseDir: URL
 
+    /// Installed-modules cache (audit Dec 20, 2026, finding 9):
+    /// the scan walks the modules directory and parses every
+    /// .conf, and callers ask on launch and every appear.
+    /// Invalidated by install/delete below — the only paths
+    /// that change the directory through this store.
+    private let cacheLock = NSLock()
+    private nonisolated(unsafe) var cachedModules: [InstalledModule]?
+
     public init(baseDir: URL? = nil) {
         if let baseDir {
             self.baseDir = baseDir
@@ -30,6 +38,26 @@ public final class ModuleStore: Sendable {
 
     /// All installed modules, sorted by display name.
     public func installedModules() -> [InstalledModule] {
+        cacheLock.lock()
+        if let cachedModules {
+            cacheLock.unlock()
+            return cachedModules
+        }
+        cacheLock.unlock()
+        let scanned = scanInstalledModules()
+        cacheLock.lock()
+        cachedModules = scanned
+        cacheLock.unlock()
+        return scanned
+    }
+
+    private func invalidateCache() {
+        cacheLock.lock()
+        cachedModules = nil
+        cacheLock.unlock()
+    }
+
+    private func scanInstalledModules() -> [InstalledModule] {
         let fm = FileManager.default
         guard let dirs = try? fm.contentsOfDirectory(at: baseDir,
                                                      includingPropertiesForKeys: nil,
@@ -88,6 +116,7 @@ public final class ModuleStore: Sendable {
               let finalText = confText(at: finalConf)
         else { throw ModuleStoreError.noConfFound }
         let info = ModuleInfo(conf: SwordConf(text: finalText))
+        invalidateCache()
         return InstalledModule(id: info.id, info: info,
                                moduleDir: dest.appendingPathComponent(info.dataDir, isDirectory: true))
     }
@@ -122,6 +151,7 @@ public final class ModuleStore: Sendable {
         if FileManager.default.fileExists(atPath: dir.path) {
             try FileManager.default.removeItem(at: dir)
         }
+        invalidateCache()
     }
 
     /// Reads a .conf file tolerantly (REQ-AP-14): strict UTF-8

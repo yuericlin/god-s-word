@@ -1363,7 +1363,6 @@ struct AuxiliaryPanelView: View {
                 Text(entry.text)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
             }
         }
         .textSelection(.enabled)
@@ -2435,7 +2434,6 @@ struct ReferenceChapterView: View {
                                                 headingRow(heading)
                                             }
                                             Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
-                                                .textSelection(.enabled)
                                                 .id(v.verse)
                                                 .font(.system(size: personalData.fontSize, design: .serif))
                                                 .lineSpacing(6)
@@ -2449,7 +2447,6 @@ struct ReferenceChapterView: View {
                                                 headingRow(heading)
                                             }
                                             Text(attributedVerse(number: v.verse, text: v.text))
-                                                .textSelection(.enabled)
                                                 .id(v.verse)
                                                 .font(.system(size: personalData.fontSize, design: .serif))
                                                 .lineSpacing(6)
@@ -2936,7 +2933,6 @@ private struct ParallelChapterView: View {
                                     headingRow(heading)
                                 }
                                 Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
-                                    .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
                                                     enabled: syncIsActive)
@@ -2952,7 +2948,6 @@ private struct ParallelChapterView: View {
                                     headingRow(heading)
                                 }
                                 Text(attributedVerse(number: v.verse, text: v.text))
-                                    .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
                                                     enabled: syncIsActive)
