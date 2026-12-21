@@ -231,6 +231,9 @@ struct ReaderView: View {
             if showingSettings {
                 settingsDrawer
             }
+            if showingBookmarks {
+                bookmarksDrawer
+            }
             NavigationStack {
             ZStack {
             Group {
@@ -255,11 +258,6 @@ struct ReaderView: View {
                 if rootHeight != $0.height { rootHeight = $0.height }
             }
             .animation(.easeInOut(duration: 0.25), value: sideBySide)
-            // The bookmarks panel overlays the whole reader —
-            // reading view and auxiliary panel alike — from
-            // outside their layout stack, so showing or hiding
-            // it never resizes either view (REQ-BP-7).
-            bookmarksOverlay
             }
             }
             // Overlay before offset: attached after, its tap
@@ -267,18 +265,24 @@ struct ReaderView: View {
             // swallowed taps meant for the panel (gear,
             // handle) as close-the-panel taps.
             .overlay {
-                if showingSettings {
+                if showingSettings || showingBookmarks {
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { showingSettings = false }
+                        .onTapGesture {
+                            showingSettings = false
+                            showingBookmarks = false
+                        }
                 }
             }
-            .offset(x: showingSettings ? panelWidth : 0)
-            .shadow(color: .black.opacity(showingSettings ? 0.25 : 0),
-                    radius: 12, x: -4)
+            .offset(x: showingSettings ? panelWidth
+                    : showingBookmarks ? -300 : 0)
+            .shadow(color: .black.opacity(
+                        showingSettings || showingBookmarks
+                            ? 0.25 : 0),
+                    radius: 12, x: showingBookmarks ? 4 : -4)
             .animation(.easeInOut(duration: 0.25), value: showingSettings)
+            .animation(.easeInOut(duration: 0.25), value: showingBookmarks)
         }
-        .animation(.easeInOut(duration: 0.25), value: showingBookmarks)
         // The swipe guard (EdgeNavigation) is permanent; the
         // reader arms its handler while it is on screen and
         // clears it when it leaves, so reports never reach a
@@ -572,16 +576,15 @@ struct ReaderView: View {
         }
     }
 
-    /// Slide-in bookmarks panel, opened with a right-edge swipe.
-    @ViewBuilder private var bookmarksOverlay: some View {
-        if showingBookmarks {
-            Color.black.opacity(0.25)
-                .ignoresSafeArea()
-                .onTapGesture { showingBookmarks = false }
-            BookmarksPanel(history: history, showing: $showingBookmarks)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .transition(.move(edge: .trailing))
-        }
+    /// Bookmarks panel behind the reader's trailing edge,
+    /// revealed by pushing the main view left — the mirror
+    /// of the settings drawer (Dec 21, 2026). Opened with a
+    /// right-edge swipe; closes with Done, a tap on the
+    /// pushed reader, or a right swipe in the panel.
+    private var bookmarksDrawer: some View {
+        BookmarksPanel(history: history, showing: $showingBookmarks)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: .trailing)
     }
 
     private var readerContent: some View {
