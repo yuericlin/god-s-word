@@ -239,7 +239,6 @@ struct ReaderView: View {
                 rootHeight = $0.height
             }
             .animation(.easeInOut(duration: 0.25), value: sideBySide)
-            .animation(.easeInOut(duration: 0.25), value: panelCollapsed)
             // The bookmarks panel overlays the whole reader —
             // reading view and auxiliary panel alike — from
             // outside their layout stack, so showing or hiding

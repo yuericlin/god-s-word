@@ -188,6 +188,7 @@ struct AuxiliaryPanelView: View {
     @EnvironmentObject private var personalData: PersonalData
     @Environment(\.moduleStore) private var store
     @State private var tab: PanelTab = .notes
+    @State private var hasExpanded = false
     @State private var notesSubTab: NotesSubTab = .recents
     @State private var commentaryScope: PanelScope = .verse
     @State private var editorItem: EditorItem?
@@ -294,9 +295,21 @@ struct AuxiliaryPanelView: View {
     var body: some View {
         // Collapsed, the panel renders nothing: the only trace is the
         // up-arrow button in the reader's bottom bar (REQ-AP-1).
-        if !collapsed {
-            expandedBody
+        // Kept alive while collapsed (zero height, hidden)
+        // so expanding does not recreate and reload the
+        // tab content (Dec 20, 2026 performance).
+        Group {
+            if hasExpanded || !collapsed {
+                expandedBody
+            }
         }
+            .frame(height: collapsed ? 0 : nil)
+            .opacity(collapsed ? 0 : 1)
+            .clipped()
+            .allowsHitTesting(!collapsed)
+            .onChange(of: collapsed) {
+                if !collapsed { hasExpanded = true }
+            }
     }
 
     /// Swipe from the panel's header toward its exit edge to
