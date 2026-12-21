@@ -321,6 +321,11 @@ struct ReaderView: View {
         case "verse":
             // Tapping a verse's words toggles its selection.
             if let host = url.host, let n = Int(host) {
+                // A verse tap also dismisses any free text
+                // selection and its system bar (Dec 21, 2026).
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil, from: nil, for: nil)
                 toggleSelection(n)
                 return .handled
             }

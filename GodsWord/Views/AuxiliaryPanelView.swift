@@ -525,6 +525,9 @@ struct AuxiliaryPanelView: View {
                 Text(source.shortLabel)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.primary.opacity(0.24)))
             } else {
                 Menu {
                     Picker("Strong's source", selection: Binding(
