@@ -100,16 +100,25 @@ struct ScrollFractionKey: PreferenceKey {
 /// verse whose top has reached `threshold` (just past the
 /// scroll view's top padding), or the first verse when none has.
 func topVisibleVerse(frames: [Int: CGFloat], threshold: CGFloat) -> Int? {
-    let sorted = frames.sorted { $0.value < $1.value }
-    var top: Int? = nil
-    for (verse, minY) in sorted {
-        if minY <= threshold {
-            top = verse
-        } else {
-            break
+    // Single pass (runs per scroll frame): the verse with
+    // the greatest top still at or above the threshold, or
+    // the verse with the smallest top when none has
+    // reached it. Ties keep the smaller verse, matching
+    // the old sorted scan's first hit.
+    var top: (verse: Int, minY: CGFloat)? = nil
+    var first: (verse: Int, minY: CGFloat)? = nil
+    for (verse, minY) in frames {
+        if first == nil || minY < first!.minY
+            || (minY == first!.minY && verse < first!.verse) {
+            first = (verse, minY)
+        }
+        if minY <= threshold,
+           top == nil || minY > top!.minY
+            || (minY == top!.minY && verse < top!.verse) {
+            top = (verse, minY)
         }
     }
-    return top ?? sorted.first?.key
+    return top?.verse ?? first?.verse
 }
 
 /// A reading text's scroll fraction from its frame in the
@@ -585,7 +594,7 @@ struct AuxiliaryPanelView: View {
             VStack(spacing: 0) {
                 controlRow
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) {
-                        tabBarHeight = $0
+                        if tabBarHeight != $0 { tabBarHeight = $0 }
                     }
 
                 Group {
@@ -2845,7 +2854,10 @@ private struct ParallelChapterView: View {
     @State private var applyGeneration = 0
     /// The verse currently at this view's top.
     @State private var topVerse = 1
-    @State private var viewSize: CGSize = .zero
+    /// Viewport height, read imperatively by the sync
+    /// fraction reporter; non-observed so panel resizes
+    /// don't invalidate the chapter (audit finding 3).
+    @State private var geometry = ReaderGeometryBox()
 
     /// Strong's numbers show exactly when the reader would
     /// show them for this version (the reader's own rule).
@@ -2916,7 +2928,7 @@ private struct ParallelChapterView: View {
                                     .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
-                                                    enabled: sync != nil)
+                                                    enabled: syncIsActive)
                                     .font(.system(size: personalData.fontSize, design: .serif))
                                     .lineSpacing(6)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2932,7 +2944,7 @@ private struct ParallelChapterView: View {
                                     .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
-                                                    enabled: sync != nil)
+                                                    enabled: syncIsActive)
                                     .font(.system(size: personalData.fontSize, design: .serif))
                                     .lineSpacing(6)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2980,20 +2992,22 @@ private struct ParallelChapterView: View {
                     // Sync reporting in paragraph mode: the
                     // text's scroll fraction in this view.
                     .background {
-                        if sync != nil {
+                        if syncIsActive {
                             GeometryReader { geo in
                                 Color.clear.preference(
                                     key: ScrollFractionKey.self,
                                     value: scrollFraction(
                                         frame: geo.frame(in: .named("parallelReading")),
-                                        viewportHeight: viewSize.height))
+                                        viewportHeight: geometry.viewportHeight))
                             }
                         }
                     }
                     .padding()
             }
             .coordinateSpace(name: "parallelReading")
-            .onGeometryChange(for: CGSize.self, of: \.size) { viewSize = $0 }
+            .onGeometryChange(for: CGSize.self, of: \.size) {
+                geometry.viewportHeight = $0.height
+            }
             .onPreferenceChange(ScrollFractionKey.self) { fraction in
                 if let fraction {
                     reportTop(verseAtScrollFraction(fraction))

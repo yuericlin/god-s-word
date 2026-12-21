@@ -125,6 +125,29 @@ private final class SearchDatabase {
 final class SearchIndexService {
     static let shared = SearchIndexService()
 
+    /// Cached private-version fingerprints by version id,
+    /// each guarded by a cheap sample hash (book names,
+    /// counts, first/last verse of every book) so a
+    /// re-imported text misses the cache and re-hashes in
+    /// full, while repeat searches skip the whole-Bible
+    /// FNV pass (Dec 20, 2026 audit, finding 6).
+    private var fingerprintCache: [String: (sample: UInt64,
+                                            fingerprint: String)] = [:]
+    /// Cached `hasIndex` verdicts keyed by fingerprint +
+    /// index-file stamp, so repeat checks skip the SQLite
+    /// probes. A rebuilt/replaced index changes the stamp.
+    private var hasIndexCache: [String: Bool] = [:]
+
+    /// Drop cached fingerprint/validity for a version
+    /// (install/import/delete paths may call this; the
+    /// sample guard and index stamp also catch changes).
+    func invalidateIndexCache(for version: BibleVersion) {
+        fingerprintCache[version.id] = nil
+        hasIndexCache = hasIndexCache.filter {
+            !$0.key.hasPrefix(version.id + "|")
+        }
+    }
+
     private var indexDir: URL {
         let appSupport = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -171,6 +194,29 @@ final class SearchIndexService {
             }
             return "sword:\(module.id):\(total):\(Int(latest.timeIntervalSince1970))"
         case .private(let bible):
+            // Cheap sample first: unchanged sample means
+            // the cached full fingerprint still stands.
+            var sample: UInt64 = 0xcbf29ce484222325
+            func mixSample(_ text: String) {
+                for byte in text.utf8 {
+                    sample ^= UInt64(byte)
+                    sample &*= 0x100000001b3
+                }
+            }
+            for book in bible.books {
+                mixSample(book.name)
+                mixSample("\(book.chapters.count)")
+                if let first = book.chapters.first?.first {
+                    mixSample(first)
+                }
+                if let last = book.chapters.last?.last {
+                    mixSample(last)
+                }
+            }
+            if let cached = fingerprintCache[bible.id],
+               cached.sample == sample {
+                return cached.fingerprint
+            }
             var hash: UInt64 = 0xcbf29ce484222325
             func mix(_ s: String) {
                 for byte in s.utf8 {
@@ -188,7 +234,10 @@ final class SearchIndexService {
                     }
                 }
             }
-            return "private:\(bible.id):\(bible.books.count):\(verses):\(hash)"
+            let fingerprint = "private:\(bible.id):\(bible.books.count)"
+                + ":\(verses):\(hash)"
+            fingerprintCache[bible.id] = (sample, fingerprint)
+            return fingerprint
         }
     }
 
@@ -196,6 +245,23 @@ final class SearchIndexService {
     /// fingerprint still matches (REQ-SE-6).
     func hasIndex(for version: BibleVersion) -> Bool {
         let url = indexURL(for: version)
+        let print = fingerprint(for: version)
+        let stamp = (try? FileManager.default.attributesOfItem(
+            atPath: url.path)).map {
+            "\(($0[.size] as? NSNumber)?.int64Value ?? 0)-"
+                + "\(Int(($0[.modificationDate] as? Date)?
+                    .timeIntervalSince1970 ?? 0))"
+        } ?? "missing"
+        let cacheKey = "\(version.id)|\(print)|\(stamp)"
+        if let cached = hasIndexCache[cacheKey] { return cached }
+        let valid = hasIndexUncached(url: url, fingerprint: print)
+        hasIndexCache[cacheKey] = valid
+        return valid
+    }
+
+    private func hasIndexUncached(url: URL, fingerprint print: String)
+        -> Bool
+    {
         guard FileManager.default.fileExists(atPath: url.path),
               let db = SearchDatabase(path: url.path, readOnly: true),
               let stmt = db.prepare(
@@ -203,7 +269,7 @@ final class SearchIndexService {
         else { return false }
         defer { db.finalize(stmt) }
         guard db.step(stmt),
-              db.columnText(stmt, 0) == fingerprint(for: version),
+              db.columnText(stmt, 0) == print,
               let vocab = db.prepare(
                 "SELECT name FROM sqlite_master WHERE name = 'vocab'")
         else { return false }
@@ -955,6 +1021,10 @@ final class SearchIndexService {
         if written {
             try? FileManager.default.removeItem(
                 at: legacyIndexURL(for: version))
+            hasIndexCache = hasIndexCache.filter {
+                !$0.key.hasPrefix(version.id + "|")
+            }
+            _ = hasIndex(for: version)
         }
         return written
     }
