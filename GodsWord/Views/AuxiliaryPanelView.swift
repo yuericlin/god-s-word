@@ -517,11 +517,14 @@ struct AuxiliaryPanelView: View {
     @ViewBuilder
     private var strongsTitle: some View {
         if let source = strongsSource {
+            Text(verseReference)
+                .font(.callout)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
             if source.id == history.version.id {
-                strongsTitleText(source: source)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+                Text(source.shortLabel)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             } else {
                 Menu {
                     Picker("Strong's source", selection: Binding(
@@ -533,24 +536,18 @@ struct AuxiliaryPanelView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        strongsTitleText(source: source)
+                    HStack(spacing: 2) {
+                        Text(source.shortLabel)
                         Image(systemName: "chevron.down").font(.caption2)
                     }
-                    .font(.callout)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.primary.opacity(0.24)))
                 }
             }
         }
-    }
-
-    /// The Strong's title's text: "{version} - {reference}",
-    /// the version in secondary, the reference in primary —
-    /// the Parallel title's coloring (REQ-PA-1).
-    private func strongsTitleText(source: BibleVersion) -> Text {
-        Text("\(source.shortLabel) - ").foregroundColor(.secondary)
-            + Text(verseReference).foregroundColor(.primary)
     }
 
     /// Clears the reading history (the Recents mode's

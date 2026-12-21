@@ -1795,7 +1795,6 @@ struct ReaderView: View {
     /// copied text.
     /// Tapping toggles, exactly as the old text bar did;
     /// VoiceOver keeps the actions' names.
-    @ViewBuilder
     /// Whether a chapter-level bookmark sits on this
     /// chapter (verse nil).
     private var chapterBookmarked: Bool {
@@ -1856,6 +1855,7 @@ struct ReaderView: View {
         .accessibilityLabel("Note")
     }
 
+    @ViewBuilder
     private var selectionActionButtons: some View {
 
         Button { copySelectedVerses() } label: {
