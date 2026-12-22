@@ -41,26 +41,15 @@ struct SettingsView: View {
     var onClose: (() -> Void)? = nil
 
     @EnvironmentObject private var personalData: PersonalData
-    @EnvironmentObject private var driveBackup: GoogleDriveBackup
     @Environment(\.moduleStore) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var working = false
     @State private var message: String?
-    @State private var showingRestoreConfirm = false
-    @State private var pendingRestore: BackupPayload?
     @State private var showingImporter = false
     @State private var showingExportShare = false
     @State private var exportFolder: URL?
     /// What the manual backup spinner says while exporting/importing.
     @State private var progressText = ""
-
-    /// The Google Drive backup section is hidden for now (the
-    /// feature and its code stay in place). Flip to show it again.
-    private static let showGoogleDriveBackup = false
-
-    /// The iCloud section is hidden for now, the same way; only
-    /// Manual backup (export/import) shows. Flip to show it again.
-    private static let showICloudSync = false
 
     var body: some View {
         NavigationStack {
@@ -209,65 +198,6 @@ struct SettingsView: View {
                         Text(msg).font(.callout).foregroundStyle(.secondary)
                     }
 
-                    if Self.showICloudSync {
-                        Toggle("iCloud Sync", isOn: Binding(
-                            get: { iCloudSync.shared.isEnabled },
-                            set: { newValue in
-                                iCloudSync.shared.isEnabled = newValue
-                                if newValue {
-                                    // Immediately sync all data so the JSON files
-                                    // (and the folder) appear in iCloud Drive.
-                                    personalData.syncAllToiCloud(
-                                        repositoryURL: "https://crosswire.org/ftpmirror/pub/sword/raw",
-                                        installedModuleIDs: store.installedModules().map { $0.id })
-                                }
-                            }
-                        ))
-                        .disabled(!iCloudSync.shared.isAvailable)
-                        if !iCloudSync.shared.isAvailable {
-                            Text("Sign in to iCloud in the iOS Settings app to enable sync. " +
-                                 "The developer must also enable the iCloud capability in Xcode " +
-                                 "(Signing & Capabilities).")
-                                .font(.callout).foregroundStyle(.secondary)
-                        } else if iCloudSync.shared.isEnabled {
-                            Text("Bookmarks, notes, settings, and history sync as JSON to the god-s-word folder in iCloud Drive. Private Bible versions go in god-s-word/private-repo/. " +
-                                 "The folder appears in the Files app under iCloud Drive once sync is active.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        } else {
-                            Text("Enable to sync your data to the god-s-word folder in iCloud Drive.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-
-                    if Self.showGoogleDriveBackup {
-                        if !GoogleDriveBackup.isConfigured {
-                            Text("Google sign-in isn't configured in this build yet. " +
-                                 "Add your GoogleOAuth.plist (see README) to enable Drive backup.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        } else if driveBackup.isSignedIn {
-                            HStack {
-                                Text("Signed in")
-                                Spacer()
-                                Text(driveBackup.accountEmail ?? "").foregroundStyle(.secondary)
-                            }
-                            Button("Back up now") { Task { await doBackup() } }
-                                .disabled(working)
-                            Button("Restore from Drive") { Task { await doRestore() } }
-                                .disabled(working)
-                            Button("Sign out", role: .destructive) { driveBackup.signOut() }
-                        } else {
-                            Text("Back up your reading data — text size, layout, reading positions, " +
-                                 "and which Bibles you installed — to a private folder in your " +
-                                 "Google Drive. Nothing is uploaded until you sign in and tap Back up.")
-                                .font(.callout).foregroundStyle(.secondary)
-                            Button("Sign in with Google") { Task { await doSignIn() } }
-                                .disabled(working)
-                        }
-                        if working { ProgressView().controlSize(.small) }
-                        if let message {
-                            Text(message).font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
                 } header: {
                     Text("Backup")
                 } footer: {
@@ -306,18 +236,6 @@ struct SettingsView: View {
                 if let folder = exportFolder {
                     ShareSheet(items: [folder])
                 }
-            }
-            .confirmationDialog("Restore backup?",
-                                isPresented: $showingRestoreConfirm,
-                                titleVisibility: .visible) {
-                Button("Restore", role: .destructive) {
-                    if let payload = pendingRestore {
-                        Task { await applyRestore(payload) }
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This replaces your text size, layout, reading positions, and installed-Bible list with the backup. Bible texts will be re-downloaded as needed.")
             }
         }
         // On the NavigationStack itself, not the List: values set
@@ -468,69 +386,6 @@ struct SettingsView: View {
         message = text
     }
 
-    private func doSignIn() async {
-        working = true; message = nil
-        defer { working = false }
-        do {
-            try await driveBackup.signIn()
-            message = "Signed in."
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    private func doBackup() async {
-        working = true; message = nil
-        defer { working = false }
-        do {
-            let payload = personalData.makeBackup(installedModuleIDs: store.installedModules().map { $0.id })
-            let date = try await driveBackup.backup(payload)
-            let fmt = DateFormatter(); fmt.dateStyle = .short; fmt.timeStyle = .short
-            message = "Backed up \(fmt.string(from: date))."
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    private func doRestore() async {
-        working = true; message = nil
-        defer { working = false }
-        do {
-            guard let payload = try await driveBackup.restore() else {
-                message = "No backup found in Drive."
-                return
-            }
-            pendingRestore = payload
-            showingRestoreConfirm = true
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    private func applyRestore(_ payload: BackupPayload) async {
-        personalData.applyBackup(payload)
-        // Re-install any missing modules in the background.
-        let installed = Set(store.installedModules().map { $0.id })
-        let missing = payload.installedModuleIDs.filter { !installed.contains($0) }
-        if missing.isEmpty {
-            message = "Backup restored."
-            return
-        }
-        message = "Restoring \(missing.count) Bible(s)…"
-        let repo = SwordRepository(name: "CrossWire",
-                                   baseURL: URL(string: "https://crosswire.org/ftpmirror/pub/sword/raw")!)
-        for id in missing {
-            do {
-                let (data, _) = try await URLSession.shared.data(from: repo.packageURL(for: id))
-                try store.install(packageData: [UInt8](data), moduleID: id)
-                SearchIndexService.shared.invalidateIndexCache(id: id)
-            } catch {
-                message = "Restored settings, but couldn't re-download \(id)."
-                return
-            }
-        }
-        message = "Backup restored."
-    }
 }
 
 /// Wraps UIActivityViewController for sharing the export folder.
@@ -1027,10 +882,16 @@ struct ParallelSettingsView: View {
 /// language (REQ-RA-8): the remembered pick when there is
 /// one, otherwise the voice the language's gender
 /// preference resolves to at the best installed quality.
+/// System voices, enumerated once: speechVoices() walks every
+/// installed voice, and the settings rows ask per body pass
+/// (audit Dec 20, 2026, finding 14). Voices installed while the
+/// app runs appear on next launch.
+private let cachedSpeechVoices = AVSpeechSynthesisVoice.speechVoices()
+
 private func effectiveVoiceID(primary: String,
                               style: VoiceStyle) -> String? {
     if !style.voiceID.isEmpty { return style.voiceID }
-    let candidates = AVSpeechSynthesisVoice.speechVoices().map { voice in
+    let candidates = cachedSpeechVoices.map { voice in
         SpeechText.VoiceCandidate(
             identifier: voice.identifier,
             language: voice.language,
@@ -1199,7 +1060,7 @@ struct VoicePickerView: View {
     @EnvironmentObject private var personalData: PersonalData
 
     private var voices: [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices()
+        cachedSpeechVoices
             .filter { SpeechText.primaryLanguage($0.language) == primary }
             .sorted {
                 if $0.quality != $1.quality {
@@ -1225,6 +1086,7 @@ struct VoicePickerView: View {
                 Text("No voices installed for this language")
                     .foregroundStyle(.secondary)
             }
+            let effective = effectiveID
             ForEach(voices, id: \.identifier) { voice in
                 Button {
                     pick(voice.identifier)
@@ -1238,7 +1100,7 @@ struct VoicePickerView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if effectiveID == voice.identifier {
+                        if effective == voice.identifier {
                             Image(systemName: "checkmark")
                                 .foregroundStyle(Color.accentColor)
                         }

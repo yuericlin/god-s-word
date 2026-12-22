@@ -1363,7 +1363,6 @@ struct AuxiliaryPanelView: View {
                 Text(entry.text)
                     .font(.system(size: personalData.fontSize, design: .serif))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
             }
         }
         .textSelection(.enabled)
@@ -2435,7 +2434,6 @@ struct ReferenceChapterView: View {
                                                 headingRow(heading)
                                             }
                                             Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
-                                                .textSelection(.enabled)
                                                 .id(v.verse)
                                                 .font(.system(size: personalData.fontSize, design: .serif))
                                                 .lineSpacing(6)
@@ -2449,7 +2447,6 @@ struct ReferenceChapterView: View {
                                                 headingRow(heading)
                                             }
                                             Text(attributedVerse(number: v.verse, text: v.text))
-                                                .textSelection(.enabled)
                                                 .id(v.verse)
                                                 .font(.system(size: personalData.fontSize, design: .serif))
                                                 .lineSpacing(6)
@@ -2507,7 +2504,7 @@ struct ReferenceChapterView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { close() }
                 }
                 // The bottom button sits in the bottom bar
@@ -2545,30 +2542,39 @@ struct ReferenceChapterView: View {
                     StrongsDefinitionView(key: key, version: version)
                 }
             }
-            .task {
-                // Verses load last: both modes scroll on their
-                // arrival, and everything they render must
-                // already be in place by then.
-                verseTokens = await version.loadTokens(
+            .task(id: "\(personalData.showStrongs)-\(personalData.showRedLetters)") {
+                // Load into locals, assign once; tokens/spans
+                // only when their settings are on.
+                let tokens: [(verse: Int, tokens: [WordToken])] = useStrongs
+                    ? await version.loadTokens(
+                        testament: target.testament,
+                        book: target.book,
+                        chapter: target.chapter)
+                    : []
+                let spans: [Int: [(start: Int, end: Int)]] = personalData.showRedLetters
+                    ? await version.loadJesusSpans(
+                        testament: target.testament,
+                        book: target.book,
+                        chapter: target.chapter)
+                    : [:]
+                let heads = await version.loadHeadings(
                     testament: target.testament,
                     book: target.book,
                     chapter: target.chapter)
-                jesusSpans = await version.loadJesusSpans(
+                let labels = await version.loadSpeakerLabels(
                     testament: target.testament,
                     book: target.book,
                     chapter: target.chapter)
-                headings = await version.loadHeadings(
-                    testament: target.testament,
-                    book: target.book,
-                    chapter: target.chapter)
-                speakerLabels = await version.loadSpeakerLabels(
-                    testament: target.testament,
-                    book: target.book,
-                    chapter: target.chapter)
-                verses = (try? await version.loadChapter(
+                let rendered = (try? await version.loadChapter(
                     testament: target.testament,
                     book: target.book,
                     chapter: target.chapter)) ?? []
+                guard !Task.isCancelled else { return }
+                verseTokens = tokens
+                jesusSpans = spans
+                headings = heads
+                speakerLabels = labels
+                verses = rendered
             }
         }
     }
@@ -2877,7 +2883,7 @@ private struct ParallelChapterView: View {
     }
 
     private var loadKey: String {
-        "\(version.id)|\(testament)|\(book)|\(chapter)"
+        "\(version.id)|\(testament)|\(book)|\(chapter)|\(personalData.showStrongs)|\(personalData.showRedLetters)"
     }
 
     private var anchorFromSync: Int { sync?.anchorVerse ?? -1 }
@@ -2893,18 +2899,28 @@ private struct ParallelChapterView: View {
         }
         .textSelection(.enabled)
         .task(id: loadKey) {
-            // Verses load last: everything the renderers read
-            // must already be in place when they arrive.
-            verseTokens = await version.loadTokens(
+            // Load into locals, assign once; tokens/spans
+            // only when their settings are on.
+            let tokens: [(verse: Int, tokens: [WordToken])] = useStrongs
+                ? await version.loadTokens(
+                    testament: testament, book: book, chapter: chapter)
+                : []
+            let spans: [Int: [(start: Int, end: Int)]] = personalData.showRedLetters
+                ? await version.loadJesusSpans(
+                    testament: testament, book: book, chapter: chapter)
+                : [:]
+            let heads = await version.loadHeadings(
                 testament: testament, book: book, chapter: chapter)
-            jesusSpans = await version.loadJesusSpans(
+            let labels = await version.loadSpeakerLabels(
                 testament: testament, book: book, chapter: chapter)
-            headings = await version.loadHeadings(
-                testament: testament, book: book, chapter: chapter)
-            speakerLabels = await version.loadSpeakerLabels(
-                testament: testament, book: book, chapter: chapter)
-            verses = (try? await version.loadChapter(
+            let rendered = (try? await version.loadChapter(
                 testament: testament, book: book, chapter: chapter)) ?? []
+            guard !Task.isCancelled else { return }
+            verseTokens = tokens
+            jesusSpans = spans
+            headings = heads
+            speakerLabels = labels
+            verses = rendered
         }
         .environment(\.openURL, OpenURLAction { url in
             // Tapping a Strong's number opens its dictionary
@@ -2936,7 +2952,6 @@ private struct ParallelChapterView: View {
                                     headingRow(heading)
                                 }
                                 Text(attributedVerseTokens(number: v.verse, tokens: v.tokens))
-                                    .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
                                                     enabled: syncIsActive)
@@ -2952,7 +2967,6 @@ private struct ParallelChapterView: View {
                                     headingRow(heading)
                                 }
                                 Text(attributedVerse(number: v.verse, text: v.text))
-                                    .textSelection(.enabled)
                                     .id(v.verse)
                                     .reportVerseTop(v.verse, space: "parallelReading",
                                                     enabled: syncIsActive)
