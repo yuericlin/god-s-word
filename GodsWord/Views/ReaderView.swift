@@ -673,7 +673,7 @@ struct ReaderView: View {
         // swipe observer in the background above (REQ-GS-2) — not by
         // a SwiftUI drag gesture, whose reported start location
         // proved unreliable on device.
-        .task(id: chapterKey) {
+        .task(id: loadKey) {
             await load()
             applyPendingVerse()
         }
@@ -876,6 +876,13 @@ struct ReaderView: View {
 
     private var chapterKey: String {
         "\(history.version.id)-\(history.testament)-\(history.book)-\(history.chapter)"
+    }
+
+    /// Load identity: chapter plus the settings that gate
+    /// token/span loading, so toggling Strong's or red
+    /// letters reloads what was skipped (Dec 21, 2026).
+    private var loadKey: String {
+        "\(chapterKey)-\(personalData.showStrongs)-\(personalData.showRedLetters)"
     }
 
     /// All installed versions (downloaded + private imports).
@@ -2081,19 +2088,33 @@ struct ReaderView: View {
                 loadError = "This chapter has no text in this version."
                 return
             }
+            // Load into locals, assign once: one render per
+            // chapter turn instead of five. Tokens/spans load
+            // only when their settings are on.
+            let tokens: [(verse: Int, tokens: [WordToken])] = useStrongs
+                ? await history.version.loadTokens(
+                    testament: history.testament, book: history.book,
+                    chapter: history.chapter)
+                : []
+            let spans: [Int: [(start: Int, end: Int)]] = personalData.showRedLetters
+                ? await history.version.loadJesusSpans(
+                    testament: history.testament, book: history.book,
+                    chapter: history.chapter)
+                : [:]
+            let heads = await history.version.loadHeadings(
+                testament: history.testament, book: history.book,
+                chapter: history.chapter)
+            let labels = await history.version.loadSpeakerLabels(
+                testament: history.testament, book: history.book,
+                chapter: history.chapter)
+            // A fast chapter flip cancels this task; never let
+            // a stale load overwrite the newer chapter.
+            guard !Task.isCancelled else { return }
             verses = rendered
-            verseTokens = await history.version.loadTokens(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
-            jesusSpans = await history.version.loadJesusSpans(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
-            headings = await history.version.loadHeadings(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
-            speakerLabels = await history.version.loadSpeakerLabels(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
+            verseTokens = tokens
+            jesusSpans = spans
+            headings = heads
+            speakerLabels = labels
             loadedChapterKey = chapterKey
             personalData.savePosition(ReadingPosition(testament: history.testament,
                                                       book: history.book,
