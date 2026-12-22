@@ -1000,7 +1000,7 @@ final class SearchIndexService {
                     // One row per (key, verse): a verse
                     // counts once however often the word
                     // occurs in it (REQ-ST-9).
-                    let tokenChapter = await version.loadTokens(
+                    let tokenChapter = await version.loadPlainTokens(
                         testament: item.testament, book: item.book,
                         chapter: chapter)
                     for entry in tokenChapter {

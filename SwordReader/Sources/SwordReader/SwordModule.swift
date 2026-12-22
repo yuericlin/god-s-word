@@ -294,17 +294,6 @@ public final class SwordModule: @unchecked Sendable {
         return out
     }
 
-    /// The speaker labels of one verse's entry (REQ-RS-8), in
-    /// entry order — including a label stored at the entry's
-    /// tail, which names the NEXT verse's speech and carries an
-    /// offset equal to the verse text's length.
-    public func verseSpeakerLabels(testament: Int, book: Int, chapter: Int, verse: Int)
-        -> [SpeakerLabel]
-    {
-        rawVerse(testament: testament, book: book, chapter: chapter, verse: verse)
-            .map { OsisPlain.speakerLabels(from: $0) } ?? []
-    }
-
     /// All speaker labels of a chapter, keyed by the verse
     /// whose speech they head (REQ-RS-8). A label stored at an
     /// entry's tail names the following verse's speech, so it
@@ -397,6 +386,31 @@ public final class SwordModule: @unchecked Sendable {
             {
                 out.append((verse: v, raw: r))
             }
+        }
+        return out
+    }
+
+    /// All verses of a chapter as (verseNumber, plainText,
+    /// rawMarkup) in one walk — `chapter(...)` and
+    /// `chapterRaw(...)` composed, for callers that need
+    /// both (the commentary reference scanner, REQ-AP-19).
+    /// Rows match `chapter(...)`: an entry whose plain text
+    /// is empty still appears, with its raw markup.
+    public func chapterPlainAndRaw(testament: Int, book: Int, chapter: Int)
+        -> [(verse: Int, text: String, raw: String)]
+    {
+        guard let count = versification.verseCount(testament: testament, book: book, chapter: chapter)
+        else { return [] }
+        var out = [(verse: Int, text: String, raw: String)]()
+        out.reserveCapacity(count)
+        for v in 1 ... count {
+            guard let raw = rawVerse(testament: testament, book: book,
+                                     chapter: chapter, verse: v)
+            else { continue }
+            let text = OsisPlain.plainText(
+                from: OsisPlain.removingSpeakerLabels(
+                    OsisPlain.removingSectionTitles(raw)))
+            out.append((verse: v, text: text, raw: raw))
         }
         return out
     }

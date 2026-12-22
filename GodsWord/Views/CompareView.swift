@@ -124,12 +124,25 @@ struct CompareView: View {
     }
 
     private func load() async {
-        for version in versions where texts[version.id] == nil {
-            let rows = (try? await version.loadChapter(testament: testament,
-                                                       book: book,
-                                                       chapter: chapter)) ?? []
-            texts[version.id] = Dictionary(rows.map { ($0.verse, $0.text) },
-                                           uniquingKeysWith: { first, _ in first })
+        // Versions load concurrently; each fills its section
+        // as it lands.
+        let missing = versions.filter { texts[$0.id] == nil }
+        await withTaskGroup(
+            of: (String, [Int: String]).self
+        ) { group in
+            for version in missing {
+                group.addTask {
+                    let rows = (try? await version.loadChapter(
+                        testament: testament, book: book,
+                        chapter: chapter)) ?? []
+                    return (version.id, Dictionary(
+                        rows.map { ($0.verse, $0.text) },
+                        uniquingKeysWith: { first, _ in first }))
+                }
+            }
+            for await (id, chapterTexts) in group {
+                texts[id] = chapterTexts
+            }
         }
     }
 }

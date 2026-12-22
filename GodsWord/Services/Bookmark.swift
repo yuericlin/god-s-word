@@ -87,18 +87,7 @@ public struct Bookmark: Codable, Identifiable, Sendable {
         return copy
     }
 
-    /// Default ribbon colors, in order, for newly created bookmarks:
-    /// 1. light sky blue, 2. light gold, 3. light purple,
-    /// 4. light silver, 5. light green. Cycles for the 6th and beyond.
-    public static let defaultPalette: [(red: Double, green: Double, blue: Double)] = [
-        (0.53, 0.81, 0.98),  // light sky blue (#87CEFA)
-        (1.00, 0.84, 0.40),  // light gold
-        (0.79, 0.66, 0.91),  // light purple
-        (0.83, 0.83, 0.83),  // light silver
-        (0.56, 0.93, 0.56),  // light green
-    ]
-
     public static func paletteColor(at index: Int) -> (red: Double, green: Double, blue: Double) {
-        defaultPalette[index % defaultPalette.count]
+        BookmarkPalette.color(forCount: index)
     }
 }

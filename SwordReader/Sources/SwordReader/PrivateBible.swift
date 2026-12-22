@@ -126,6 +126,16 @@ public enum PrivateBibleStore: Sendable {
         loadAll(in: baseDir)
     }
 
+    /// Decoded Bibles per folder, keyed by a fingerprint of
+    /// the folder's files (name, size, modification date):
+    /// `loadAll` runs at launch and on every settings close,
+    /// and decoding every private Bible each time is the
+    /// expensive half. Any import/delete/replace changes the
+    /// fingerprint, so the cache never serves a stale copy.
+    private static let cacheLock = NSLock()
+    private nonisolated(unsafe) static var cache:
+        [String: (fingerprint: String, bibles: [PrivateBible])] = [:]
+
     /// All private Bibles in an arbitrary folder.
     public static func loadAll(in dir: URL) -> [PrivateBible] {
         let fm = FileManager.default
@@ -133,6 +143,19 @@ public enum PrivateBibleStore: Sendable {
         guard let files = try? fm.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: nil,
             options: .skipsHiddenFiles) else { return [] }
+        let fingerprint = files.map { url -> String in
+            let attrs = try? fm.attributesOfItem(atPath: url.path)
+            let size = (attrs?[.size] as? NSNumber)?.int64Value ?? -1
+            let mtime = (attrs?[.modificationDate] as? Date)?
+                .timeIntervalSince1970 ?? -1
+            return "\(url.lastPathComponent)|\(size)|\(mtime)"
+        }.sorted().joined(separator: ";")
+        cacheLock.lock()
+        let hit = cache[dir.path]
+        cacheLock.unlock()
+        if let hit, hit.fingerprint == fingerprint {
+            return hit.bibles
+        }
         // Newest file first, and at most one Bible per id: if a folder ever
         // holds two copies of the same version (e.g. a `.json` re-import
         // next to an older `.json.gz`), the most recently modified one is
@@ -149,7 +172,11 @@ public enum PrivateBibleStore: Sendable {
                 out.append(bible)
             }
         }
-        return out.sorted { $0.name < $1.name }
+        let sorted = out.sorted { $0.name < $1.name }
+        cacheLock.lock()
+        cache[dir.path] = (fingerprint, sorted)
+        cacheLock.unlock()
+        return sorted
     }
 
     public static func load(from url: URL) -> PrivateBible? {

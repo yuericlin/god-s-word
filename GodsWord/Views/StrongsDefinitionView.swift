@@ -36,6 +36,10 @@ struct StrongsDefinitionView: View {
     @State private var backStack: [String] = []
     @State private var forwardStack: [String] = []
     @State private var definition: String?
+    /// The definition with reference links, built once per
+    /// entry: segment parsing + reference detection over the
+    /// whole text ran on every body pass.
+    @State private var attributedDefinition: AttributedString?
     @State private var loadError: String?
     @State private var scriptureLink: ScriptureLink?
     /// The verses carrying the current entry's number in
@@ -86,7 +90,8 @@ struct StrongsDefinitionView: View {
                 if let definition {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(attributed(definition))
+                            Text(attributedDefinition
+                                 ?? attributed(definition))
                                 .textSelection(.enabled)
                                 .font(.system(.body, design: .serif))
                                 .lineSpacing(6)
@@ -335,10 +340,12 @@ struct StrongsDefinitionView: View {
 
     private func load() async {
         definition = nil
+        attributedDefinition = nil
         loadError = nil
         refreshStrongsHits()
         do {
             if let def = try await StrongsService.shared.definition(for: currentKey) {
+                attributedDefinition = attributed(def)
                 definition = def
             } else {
                 loadError = "No dictionary entry for \(currentKey)."

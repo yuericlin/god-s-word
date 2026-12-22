@@ -882,16 +882,11 @@ struct ParallelSettingsView: View {
 /// language (REQ-RA-8): the remembered pick when there is
 /// one, otherwise the voice the language's gender
 /// preference resolves to at the best installed quality.
-/// System voices, enumerated once: speechVoices() walks every
-/// installed voice, and the settings rows ask per body pass
-/// (audit Dec 20, 2026, finding 14). Voices installed while the
-/// app runs appear on next launch.
-private let cachedSpeechVoices = AVSpeechSynthesisVoice.speechVoices()
 
 private func effectiveVoiceID(primary: String,
                               style: VoiceStyle) -> String? {
     if !style.voiceID.isEmpty { return style.voiceID }
-    let candidates = cachedSpeechVoices.map { voice in
+    let candidates = SpeechService.cachedVoices.map { voice in
         SpeechText.VoiceCandidate(
             identifier: voice.identifier,
             language: voice.language,
@@ -1060,7 +1055,7 @@ struct VoicePickerView: View {
     @EnvironmentObject private var personalData: PersonalData
 
     private var voices: [AVSpeechSynthesisVoice] {
-        cachedSpeechVoices
+        SpeechService.cachedVoices
             .filter { SpeechText.primaryLanguage($0.language) == primary }
             .sorted {
                 if $0.quality != $1.quality {

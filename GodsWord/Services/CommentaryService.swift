@@ -78,17 +78,14 @@ public struct CommentaryModule: Identifiable, Equatable, Sendable {
              segments: [ScriptureReferences.Segment])]
     {
         let mod = try await ModuleLoader.shared.module(for: installed)
-        let raws = Dictionary(
-            uniqueKeysWithValues: mod.chapterRaw(testament: testament,
-                                                 book: book, chapter: chapter)
-                .map { ($0.verse, $0.raw) })
-        return mod.chapter(testament: testament, book: book, chapter: chapter)
+        return mod.chapterPlainAndRaw(testament: testament,
+                                      book: book, chapter: chapter)
             .filter { !$0.text.isEmpty }
             .map { row in
                 (verse: row.verse, text: row.text,
                  segments: ScriptureReferences.segments(
                      plain: row.text,
-                     raw: raws[row.verse] ?? "",
+                     raw: row.raw,
                      testament: testament, book: book, chapter: chapter))
             }
     }
