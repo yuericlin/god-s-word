@@ -301,7 +301,7 @@ Multiple (KJV Gen 1:1-2):
   new bookmark at the current chapter. The bookmark is stored only when the
   user taps Save (REQ-BM-9).
 - **REQ-BP-7:** The panel sits behind the reader's trailing edge
-  and opening it pushes the whole main view left by its 300pt
+  and opening it pushes the whole main view left by its 270pt
   width — the mirror of the settings drawer (Dec 21, 2026; until
   then it slid in over the reader above a dim layer). It is a
   NavigationStack with an inline "Bookmarks" title and a toolbar
