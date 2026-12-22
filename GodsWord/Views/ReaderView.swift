@@ -146,6 +146,24 @@ struct ReaderView: View {
         personalData.showStrongs && history.version.supportsStrongs
     }
 
+    /// Strong's source for the definition footnote
+    /// (REQ-ST-9): the reading version when it carries
+    /// numbers, else the chosen fallback — the same
+    /// resolution the auxiliary panel uses.
+    private var strongsSource: BibleVersion? {
+        let strongsVersions = availableVersions.filter {
+            $0.supportsStrongs
+        }
+        guard let id = StrongsVerseSource.resolve(
+            currentID: history.version.id,
+            currentSupportsStrongs: history.version.supportsStrongs,
+            fallbackID: personalData.strongsFallbackVersionID.isEmpty
+                ? nil : personalData.strongsFallbackVersionID,
+            strongsVersionIDs: strongsVersions.map(\.id))
+        else { return nil }
+        return availableVersions.first { $0.id == id }
+    }
+
     private var chapterPickerSelection: Binding<Int> {
         Binding(get: { history.chapter }, set: { go(toChapter: $0) })
     }
@@ -748,7 +766,8 @@ struct ReaderView: View {
         )) {
             if let key = strongsKey {
                 StrongsDefinitionView(key: key,
-                                      version: history.version) { target in
+                                      version: history.version,
+                                      strongsVersion: strongsSource) { target in
                     history.testament = target.testament
                     history.book = target.book
                     history.chapter = target.chapter

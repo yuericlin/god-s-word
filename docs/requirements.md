@@ -352,7 +352,9 @@ Multiple (KJV Gen 1:1-2):
   entry backed away from; tapping a new reference clears the
   forward side, like a browser.
 - **REQ-ST-9:** When the dictionary view is supplied a
-  version that supports Strong's, the entry ends with a
+  Strong's source version — the reading version when it
+  supports Strong's, else the chosen fallback — the entry
+  ends with a
   footnote: a horizontal rule, then "✽ Found in: N verses",
   where N is the number of verses in that version whose
   Strong's tokens carry the entry's number (a verse counts

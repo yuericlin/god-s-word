@@ -726,7 +726,8 @@ struct AuxiliaryPanelView: View {
             set: { if !$0 { strongsDefKey = nil } }
         )) {
             if let key = strongsDefKey {
-                StrongsDefinitionView(key: key, version: history.version) { target in
+                StrongsDefinitionView(key: key, version: history.version,
+                                      strongsVersion: strongsSource) { target in
                     jumpTo(testament: target.testament,
                            book: target.book,
                            chapter: target.chapter)
