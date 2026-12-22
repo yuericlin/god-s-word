@@ -86,7 +86,7 @@ struct StrongsDefinitionView: View {
             .navigationTitle(currentKey)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
                 // Back / forward through the entries viewed in

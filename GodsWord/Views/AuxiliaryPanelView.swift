@@ -2504,7 +2504,7 @@ struct ReferenceChapterView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { close() }
                 }
                 // The bottom button sits in the bottom bar

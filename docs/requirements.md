@@ -1145,7 +1145,7 @@ Multiple (KJV Gen 1:1-2):
   the link the band breaks at a red-letter span's trailing
   edge and at a verse number standing alone at a line's
   end (both device-verified).
-  "Done" sits at the top-left (the cancellation action, where
+  "Done" sits at the top-right (the confirmation action, where
   the Strong's dictionary view puts it) and returns to the
   panel; a bottom "Read More" button — a bottom-bar
   Label button styled like that view's back / forward arrow

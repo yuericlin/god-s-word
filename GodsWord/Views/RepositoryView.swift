@@ -334,7 +334,7 @@ struct CommentaryRepositoryView: View {
             // in the empty state.
             .searchable(text: $query, prompt: "Search commentaries")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
@@ -545,7 +545,7 @@ struct DictionaryRepositoryView: View {
             // in the empty state.
             .searchable(text: $query, prompt: "Search dictionaries")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
