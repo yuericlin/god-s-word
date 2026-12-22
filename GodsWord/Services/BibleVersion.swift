@@ -165,6 +165,127 @@ enum BibleVersion: Identifiable, Equatable {
         }
     }
 
+    /// Everything the reader renders for one chapter, from
+    /// one parse of the chapter's entries instead of one
+    /// walk per piece. Tokens load only when `includeTokens`
+    /// (and the version carries Strong's numbers), Jesus
+    /// spans only when `includeJesusSpans`; headings and
+    /// speaker labels always. The span/token fallbacks match
+    /// `loadTokens`/`loadJesusSpans`: markup spans first,
+    /// then the bundled artifact, then on-device derivation;
+    /// tagless tokens are marked from the span source.
+    struct ChapterBundle {
+        var verses: [(verse: Int, text: String)] = []
+        var tokens: [(verse: Int, tokens: [WordToken])] = []
+        var jesusSpans: [Int: [(start: Int, end: Int)]] = [:]
+        var headings: [Int: String] = [:]
+        var speakerLabels: [Int: [SpeakerLabel]] = [:]
+    }
+
+    func loadChapterBundle(testament: Int, book: Int, chapter: Int,
+                           includeTokens: Bool,
+                           includeJesusSpans: Bool) async throws -> ChapterBundle {
+        var bundle = ChapterBundle()
+        switch self {
+        case .sword(let m):
+            let mod = try await ModuleLoader.shared.module(for: m)
+            let wantTokens = includeTokens && m.info.supportsStrongs
+            // Spans are also the marking source for tagless
+            // tokens, so parse them whenever either is wanted.
+            let parsed = mod.chapterBundle(
+                testament: testament, book: book, chapter: chapter,
+                includeTokens: wantTokens,
+                includeJesusSpans: includeJesusSpans || wantTokens)
+            bundle.verses = parsed.verses
+            bundle.headings = parsed.headings
+            bundle.speakerLabels = parsed.speakerLabels
+            var spans = parsed.jesusSpans
+            let tokensNeedMarking = wantTokens && parsed.tokens.allSatisfy {
+                $0.tokens.allSatisfy { !$0.isJesusSpeech }
+            }
+            if spans.isEmpty, includeJesusSpans || tokensNeedMarking {
+                spans = await fallbackJesusSpans(
+                    testament: testament, book: book, chapter: chapter)
+            }
+            if includeJesusSpans { bundle.jesusSpans = spans }
+            if wantTokens {
+                bundle.tokens = Self.markingJesusSpeech(
+                    in: parsed.tokens, spans: spans)
+            }
+        case .private(let b):
+            let ob = overallBook(testament: testament, book: book)
+            if let texts = b.chapter(book: ob, chapter: chapter) {
+                for (i, raw) in texts.enumerated() {
+                    let verse = i + 1
+                    let split = PrivateBible.splitPreamble(
+                        raw,
+                        singleSegmentIsLabel: privateSingleSegmentIsLabel(
+                            testament: testament, book: book,
+                            chapter: chapter, verse: verse))
+                    bundle.verses.append(
+                        (verse: verse, text: OsisPlain.sanitized(split.text)))
+                    if let heading = split.heading {
+                        bundle.headings[verse] = OsisPlain.sanitized(heading)
+                    }
+                    if let label = split.label {
+                        bundle.speakerLabels[verse] = [
+                            SpeakerLabel(offset: 0,
+                                         text: OsisPlain.sanitized(label))]
+                    }
+                }
+            }
+            if includeJesusSpans {
+                bundle.jesusSpans = await RedLetterDerivationService.shared
+                    .derivedSpans(version: self, testament: testament,
+                                  book: book, chapter: chapter)
+            }
+        }
+        return bundle
+    }
+
+    /// Span source when the module markup carries none: the
+    /// bundled artifact (ChiUns), else on-device derivation
+    /// (REQ-RL-4/5) — the tail of `loadJesusSpans`.
+    private func fallbackJesusSpans(testament: Int, book: Int, chapter: Int) async
+        -> [Int: [(start: Int, end: Int)]]
+    {
+        if case .sword(let m) = self {
+            let artifact = RedLetterArtifact.chapterSpans(
+                versionID: m.id,
+                book: artifactBookName(testament: testament, book: book),
+                chapter: chapter)
+            if !artifact.isEmpty { return artifact }
+        }
+        return await RedLetterDerivationService.shared.derivedSpans(
+            version: self, testament: testament, book: book, chapter: chapter)
+    }
+
+    /// Mark tagless tokens as Jesus speech from character
+    /// spans (the `loadTokens` fallback); tokens already
+    /// flagged by markup pass through untouched.
+    private static func markingJesusSpeech(
+        in tokenChapter: [(verse: Int, tokens: [WordToken])],
+        spans: [Int: [(start: Int, end: Int)]]
+    ) -> [(verse: Int, tokens: [WordToken])] {
+        guard tokenChapter.allSatisfy({ $0.tokens.allSatisfy { !$0.isJesusSpeech } }),
+              !spans.isEmpty
+        else { return tokenChapter }
+        return tokenChapter.map { entry in
+            let verseSpans = spans[entry.verse] ?? []
+            guard !verseSpans.isEmpty else { return entry }
+            var offset = 0
+            let marked = entry.tokens.map { token -> WordToken in
+                let range = (start: offset, end: offset + token.text.count)
+                offset = range.end
+                guard verseSpans.contains(where: { range.start < $0.end && $0.start < range.end })
+                else { return token }
+                return WordToken(text: token.text, strongs: token.strongs,
+                                 isJesusSpeech: true)
+            }
+            return (verse: entry.verse, tokens: marked)
+        }
+    }
+
     /// Whether a private verse's lone "¶…¶" segment is a
     /// speaker label rather than a section heading (REQ-RS-8):
     /// in the Song of Solomon (book 22) a lone segment names

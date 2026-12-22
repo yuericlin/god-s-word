@@ -1539,6 +1539,81 @@ final class SectionHeadingRequirementsTests: XCTestCase {
         XCTAssertEqual(module.chapterHeadings(testament: 1, book: 1, chapter: 1),
                        [1: "The Creation"])
     }
+
+    // Single-parse chapter bundle: identical to composing the
+    // per-piece chapter readers, with tokens/spans gated off
+    // when not requested.
+    func testChapterBundleMatchesPerPieceReaders() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bundle-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let entries = [
+            "<title subType=\"x-preverse\" type=\"section\">The Creation</title> <title subType=\"x-preverse\" type=\"scope\">The Groom</title> In the <w lemma=\"strong:H7225\">beginning</w> God created. <title subType=\"x-preverse\" type=\"scope\">The Bride</title>",
+            "And <q who=\"Jesus\">let there be <w lemma=\"strong:H216\">light</w></q> today.",
+        ]
+        var block = [UInt8]()
+        var offsets: [(start: Int, size: Int)] = []
+        for entry in entries {
+            let bytes = [UInt8](entry.utf8)
+            offsets.append((start: block.count, size: bytes.count))
+            block += bytes
+        }
+        let stream = storedZlib(block)
+        var bzv = [UInt8](repeating: 0, count: 24_115 * 10)
+        for (i, offset) in offsets.enumerated() {
+            let o = (4 + i) * 10
+            bzv.replaceSubrange(o ..< o + 4, with: u32le(0))
+            bzv.replaceSubrange(o + 4 ..< o + 8, with: u32le(UInt32(offset.start)))
+            bzv.replaceSubrange(o + 8 ..< o + 10, with: u16le(UInt16(offset.size)))
+        }
+        try Data(bzv).write(to: dir.appendingPathComponent("ot.bzv"))
+        try Data(u32le(0) + u32le(UInt32(stream.count)) + u32le(UInt32(block.count)))
+            .write(to: dir.appendingPathComponent("ot.bzs"))
+        try Data(stream).write(to: dir.appendingPathComponent("ot.bzz"))
+
+        let module = try SwordModule(moduleDir: dir, versification: .kjv)
+        let bundle = module.chapterBundle(testament: 1, book: 1, chapter: 1,
+                                          includeTokens: true,
+                                          includeJesusSpans: true)
+        XCTAssertEqual(bundle.verses.map { $0.verse },
+                       module.chapter(testament: 1, book: 1, chapter: 1).map { $0.verse })
+        XCTAssertEqual(bundle.verses.map { $0.text },
+                       module.chapter(testament: 1, book: 1, chapter: 1).map { $0.text })
+        XCTAssertEqual(bundle.headings,
+                       module.chapterHeadings(testament: 1, book: 1, chapter: 1))
+        let labels = module.chapterSpeakerLabels(testament: 1, book: 1, chapter: 1)
+        XCTAssertEqual(bundle.speakerLabels.keys.sorted(), labels.keys.sorted())
+        for verse in labels.keys {
+            XCTAssertEqual(bundle.speakerLabels[verse]?.map { $0.text },
+                           labels[verse]?.map { $0.text })
+            XCTAssertEqual(bundle.speakerLabels[verse]?.map { $0.offset },
+                           labels[verse]?.map { $0.offset })
+        }
+        let tokens = module.chapterTokensWithJesus(testament: 1, book: 1, chapter: 1)
+        XCTAssertEqual(bundle.tokens.map { $0.verse }, tokens.map { $0.verse })
+        for (bundled, expected) in zip(bundle.tokens, tokens) {
+            XCTAssertEqual(bundled.tokens.map { $0.text }, expected.tokens.map { $0.text })
+            XCTAssertEqual(bundled.tokens.map { $0.strongs }, expected.tokens.map { $0.strongs })
+            XCTAssertEqual(bundled.tokens.map { $0.isJesusSpeech },
+                           expected.tokens.map { $0.isJesusSpeech })
+        }
+        let spans = module.chapterJesusSpans(testament: 1, book: 1, chapter: 1)
+        XCTAssertEqual(bundle.jesusSpans.keys.sorted(), spans.keys.sorted())
+        for verse in spans.keys {
+            XCTAssertEqual(bundle.jesusSpans[verse]?.map { $0.start },
+                           spans[verse]?.map { $0.start })
+            XCTAssertEqual(bundle.jesusSpans[verse]?.map { $0.end },
+                           spans[verse]?.map { $0.end })
+        }
+        let gated = module.chapterBundle(testament: 1, book: 1, chapter: 1,
+                                         includeTokens: false,
+                                         includeJesusSpans: false)
+        XCTAssertTrue(gated.tokens.isEmpty)
+        XCTAssertTrue(gated.jesusSpans.isEmpty)
+        XCTAssertEqual(gated.verses.map { $0.text }, bundle.verses.map { $0.text })
+    }
 }
 
 // MARK: - REQ-RS-8: speaker labels

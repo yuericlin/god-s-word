@@ -20,6 +20,12 @@ struct StrongsDefinitionView: View {
     /// The version scripture citations open in; without one,
     /// citations render as plain text.
     let version: BibleVersion?
+    /// The Strong's source version the "Found in" footnote
+    /// counts from (REQ-ST-9) — the fallback when the
+    /// reading version has no Strong's numbers of its own.
+    /// Nil falls back to `version` when it supports
+    /// Strong's. Citations still open in `version`.
+    let strongsVersion: BibleVersion?
     /// What "Read chapter" in a citation's chapter sheet does
     /// beyond closing this view (the panel jumps the reader to
     /// the target); nil where no jump is available.
@@ -53,12 +59,25 @@ struct StrongsDefinitionView: View {
     }
 
     init(key: String, version: BibleVersion? = nil,
+         strongsVersion: BibleVersion? = nil,
          onJumpToReference: ((ScriptureReferenceTarget) -> Void)? = nil)
     {
         self.key = key
         self.version = version
+        self.strongsVersion = strongsVersion
         self.onJumpToReference = onJumpToReference
         _currentKey = State(initialValue: key)
+    }
+
+    /// Version the footnote counts from: the supplied
+    /// Strong's source, else the reading version when it
+    /// carries Strong's numbers itself.
+    private var footnoteVersion: BibleVersion? {
+        if let strongsVersion, strongsVersion.supportsStrongs {
+            return strongsVersion
+        }
+        if let version, version.supportsStrongs { return version }
+        return nil
     }
 
     var body: some View {
@@ -130,7 +149,7 @@ struct StrongsDefinitionView: View {
                 .environmentObject(personalData)
             }
             .navigationDestination(isPresented: $showingHits) {
-                if let version, let hits = strongsHits {
+                if let version = footnoteVersion, let hits = strongsHits {
                     StrongsHitsView(version: version,
                                     strongKey: currentKey,
                                     hits: hits) { target in
@@ -140,7 +159,7 @@ struct StrongsDefinitionView: View {
                 }
             }
             .confirmationDialog(
-                "Build the search index for \(version?.shortLabel ?? "")?",
+                "Build the search index for \(footnoteVersion?.shortLabel ?? "")?",
                 isPresented: $showingBuildConfirm,
                 titleVisibility: .visible)
             {
@@ -198,7 +217,7 @@ struct StrongsDefinitionView: View {
         // entries open with that number as plain text; the
         // ChiUns extension entries (H9001–H9004) carry no
         // number in their text and get no mark.
-        if let version, version.supportsStrongs {
+        if footnoteVersion != nil {
             let digits = definition.prefix(while: { $0.isNumber })
             if !digits.isEmpty,
                Int(digits) == Int(currentKey.dropFirst()) {
@@ -241,7 +260,7 @@ struct StrongsDefinitionView: View {
     /// Strong's version.
     @ViewBuilder
     private var footnote: some View {
-        if let version, version.supportsStrongs {
+        if let version = footnoteVersion {
             Divider()
                 .padding(.horizontal)
             Group {
@@ -292,7 +311,7 @@ struct StrongsDefinitionView: View {
     /// version's index, when one is built (REQ-ST-9).
     private func refreshStrongsHits() {
         strongsHits = nil
-        guard let version, version.supportsStrongs,
+        guard let version = footnoteVersion,
               SearchIndexService.shared.hasIndex(for: version)
         else { return }
         strongsHits = SearchIndexService.shared.strongsVerses(
@@ -304,7 +323,7 @@ struct StrongsDefinitionView: View {
     /// read the count. A cancelled build stores nothing
     /// and the offer returns.
     private func startBuild() {
-        guard let version else { return }
+        guard let version = footnoteVersion else { return }
         building = true
         buildTask = Task { @MainActor in
             let built = await SearchIndexService.shared.buildIndex(
