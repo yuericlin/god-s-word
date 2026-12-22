@@ -886,7 +886,7 @@ struct ParallelSettingsView: View {
 /// installed voice, and the settings rows ask per body pass
 /// (audit Dec 20, 2026, finding 14). Voices installed while the
 /// app runs appear on next launch.
-private nonisolated(unsafe) let cachedSpeechVoices = AVSpeechSynthesisVoice.speechVoices()
+private let cachedSpeechVoices = AVSpeechSynthesisVoice.speechVoices()
 
 private func effectiveVoiceID(primary: String,
                               style: VoiceStyle) -> String? {
