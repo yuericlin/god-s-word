@@ -2100,40 +2100,26 @@ struct ReaderView: View {
         loadError = nil
         dwellTask?.cancel()
         do {
-            let rendered = try await history.version.loadChapter(
+            // One parse for the whole chapter, into locals,
+            // assigned once: one render per chapter turn.
+            // Tokens/spans load only when their settings are on.
+            let bundle = try await history.version.loadChapterBundle(
                 testament: history.testament, book: history.book,
-                chapter: history.chapter)
-            guard !rendered.isEmpty else {
+                chapter: history.chapter,
+                includeTokens: useStrongs,
+                includeJesusSpans: personalData.showRedLetters)
+            guard !bundle.verses.isEmpty else {
                 loadError = "This chapter has no text in this version."
                 return
             }
-            // Load into locals, assign once: one render per
-            // chapter turn instead of five. Tokens/spans load
-            // only when their settings are on.
-            let tokens: [(verse: Int, tokens: [WordToken])] = useStrongs
-                ? await history.version.loadTokens(
-                    testament: history.testament, book: history.book,
-                    chapter: history.chapter)
-                : []
-            let spans: [Int: [(start: Int, end: Int)]] = personalData.showRedLetters
-                ? await history.version.loadJesusSpans(
-                    testament: history.testament, book: history.book,
-                    chapter: history.chapter)
-                : [:]
-            let heads = await history.version.loadHeadings(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
-            let labels = await history.version.loadSpeakerLabels(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
             // A fast chapter flip cancels this task; never let
             // a stale load overwrite the newer chapter.
             guard !Task.isCancelled else { return }
-            verses = rendered
-            verseTokens = tokens
-            jesusSpans = spans
-            headings = heads
-            speakerLabels = labels
+            verses = bundle.verses
+            verseTokens = bundle.tokens
+            jesusSpans = bundle.jesusSpans
+            headings = bundle.headings
+            speakerLabels = bundle.speakerLabels
             loadedChapterKey = chapterKey
             personalData.savePosition(ReadingPosition(testament: history.testament,
                                                       book: history.book,

@@ -477,4 +477,103 @@ public final class SwordModule: @unchecked Sendable {
         }
         return out
     }
+
+    /// Everything the reader renders for one chapter, parsed
+    /// in a single walk over the chapter's entries: verse
+    /// text, headings, speaker labels, and — only when asked
+    /// — Strong's tokens and Jesus-speech spans. Each entry
+    /// is read and cleaned once; the per-piece chapter
+    /// readers above each re-walked the chapter. Results are
+    /// identical to composing `chapter`, `chapterHeadings`,
+    /// `chapterSpeakerLabels`, `chapterTokensWithJesus`, and
+    /// `chapterJesusSpans` (tokens/spans empty when not
+    /// requested).
+    public struct ChapterBundle {
+        public let verses: [(verse: Int, text: String)]
+        public let tokens: [(verse: Int, tokens: [WordToken])]
+        public let jesusSpans: [Int: [(start: Int, end: Int)]]
+        public let headings: [Int: String]
+        public let speakerLabels: [Int: [SpeakerLabel]]
+    }
+
+    public func chapterBundle(testament: Int, book: Int, chapter: Int,
+                              includeTokens: Bool,
+                              includeJesusSpans: Bool) -> ChapterBundle {
+        guard let count = versification.verseCount(testament: testament, book: book, chapter: chapter)
+        else {
+            return ChapterBundle(verses: [], tokens: [], jesusSpans: [:],
+                                 headings: [:], speakerLabels: [:])
+        }
+        // A label trailing the entry before this chapter names
+        // this chapter's first verse (see chapterSpeakerLabels).
+        var pending: [SpeakerLabel] = []
+        let previous: (book: Int, chapter: Int, verse: Int)?
+        if chapter > 1 {
+            previous = versification.verseCount(testament: testament, book: book,
+                                                chapter: chapter - 1)
+                .map { (book: book, chapter: chapter - 1, verse: $0) }
+        } else if book > 1,
+                  let chapters = versification.book(testament: testament,
+                                                    book: book - 1)?.chapters,
+                  chapters > 0 {
+            previous = versification.verseCount(testament: testament, book: book - 1,
+                                                chapter: chapters)
+                .map { (book: book - 1, chapter: chapters, verse: $0) }
+        } else {
+            previous = nil
+        }
+        if let prev = previous,
+           let raw = rawVerse(testament: testament, book: prev.book,
+                              chapter: prev.chapter, verse: prev.verse) {
+            let textLength = OsisPlain.plainText(
+                from: OsisPlain.removingSpeakerLabels(
+                    OsisPlain.removingSectionTitles(raw))).count
+            pending = OsisPlain.speakerLabels(from: raw)
+                .filter { $0.offset > 0 && $0.offset >= textLength }
+                .map { SpeakerLabel(offset: 0, text: $0.text) }
+        }
+        var verses = [(verse: Int, text: String)]()
+        var tokens = [(verse: Int, tokens: [WordToken])]()
+        var spans = [Int: [(start: Int, end: Int)]]()
+        var headings = [Int: String]()
+        var labels = [Int: [SpeakerLabel]]()
+        verses.reserveCapacity(count)
+        if includeTokens { tokens.reserveCapacity(count) }
+        for v in 1 ... count {
+            guard let raw = rawVerse(testament: testament, book: book,
+                                     chapter: chapter, verse: v)
+            else {
+                // chapterSpeakerLabels skips a missing entry
+                // without consuming the pending label; match it.
+                continue
+            }
+            let cleaned = OsisPlain.removingSpeakerLabels(
+                OsisPlain.removingSectionTitles(raw))
+            let text = OsisPlain.plainText(from: cleaned)
+            verses.append((verse: v, text: text))
+            if let heading = OsisPlain.sectionTitle(from: raw) {
+                headings[v] = heading
+            }
+            var mine = pending
+            pending = []
+            for label in OsisPlain.speakerLabels(from: raw) {
+                if label.offset > 0, label.offset >= text.count {
+                    pending.append(SpeakerLabel(offset: 0, text: label.text))
+                } else {
+                    mine.append(label)
+                }
+            }
+            if !mine.isEmpty { labels[v] = mine }
+            if includeTokens {
+                tokens.append((verse: v, tokens: OsisTokens.tokensWithStrongsAndJesus(from: cleaned)))
+            }
+            if includeJesusSpans {
+                let verseSpans = OsisRedLetter.jesusSpans(in: cleaned)
+                if !verseSpans.isEmpty { spans[v] = verseSpans }
+            }
+        }
+        return ChapterBundle(verses: verses, tokens: tokens,
+                             jesusSpans: spans, headings: headings,
+                             speakerLabels: labels)
+    }
 }

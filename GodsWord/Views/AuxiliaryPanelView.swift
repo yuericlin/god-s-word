@@ -2544,38 +2544,21 @@ struct ReferenceChapterView: View {
                 }
             }
             .task(id: "\(personalData.showStrongs)-\(personalData.showRedLetters)") {
-                // Load into locals, assign once; tokens/spans
-                // only when their settings are on.
-                let tokens: [(verse: Int, tokens: [WordToken])] = useStrongs
-                    ? await version.loadTokens(
-                        testament: target.testament,
-                        book: target.book,
-                        chapter: target.chapter)
-                    : []
-                let spans: [Int: [(start: Int, end: Int)]] = personalData.showRedLetters
-                    ? await version.loadJesusSpans(
-                        testament: target.testament,
-                        book: target.book,
-                        chapter: target.chapter)
-                    : [:]
-                let heads = await version.loadHeadings(
+                // One parse into locals, assign once;
+                // tokens/spans only when their settings are on.
+                let bundle = (try? await version.loadChapterBundle(
                     testament: target.testament,
                     book: target.book,
-                    chapter: target.chapter)
-                let labels = await version.loadSpeakerLabels(
-                    testament: target.testament,
-                    book: target.book,
-                    chapter: target.chapter)
-                let rendered = (try? await version.loadChapter(
-                    testament: target.testament,
-                    book: target.book,
-                    chapter: target.chapter)) ?? []
+                    chapter: target.chapter,
+                    includeTokens: useStrongs,
+                    includeJesusSpans: personalData.showRedLetters))
+                    ?? BibleVersion.ChapterBundle()
                 guard !Task.isCancelled else { return }
-                verseTokens = tokens
-                jesusSpans = spans
-                headings = heads
-                speakerLabels = labels
-                verses = rendered
+                verseTokens = bundle.tokens
+                jesusSpans = bundle.jesusSpans
+                headings = bundle.headings
+                speakerLabels = bundle.speakerLabels
+                verses = bundle.verses
             }
         }
     }
@@ -2900,28 +2883,19 @@ private struct ParallelChapterView: View {
         }
         .textSelection(.enabled)
         .task(id: loadKey) {
-            // Load into locals, assign once; tokens/spans
-            // only when their settings are on.
-            let tokens: [(verse: Int, tokens: [WordToken])] = useStrongs
-                ? await version.loadTokens(
-                    testament: testament, book: book, chapter: chapter)
-                : []
-            let spans: [Int: [(start: Int, end: Int)]] = personalData.showRedLetters
-                ? await version.loadJesusSpans(
-                    testament: testament, book: book, chapter: chapter)
-                : [:]
-            let heads = await version.loadHeadings(
-                testament: testament, book: book, chapter: chapter)
-            let labels = await version.loadSpeakerLabels(
-                testament: testament, book: book, chapter: chapter)
-            let rendered = (try? await version.loadChapter(
-                testament: testament, book: book, chapter: chapter)) ?? []
+            // One parse into locals, assign once;
+            // tokens/spans only when their settings are on.
+            let bundle = (try? await version.loadChapterBundle(
+                testament: testament, book: book, chapter: chapter,
+                includeTokens: useStrongs,
+                includeJesusSpans: personalData.showRedLetters))
+                ?? BibleVersion.ChapterBundle()
             guard !Task.isCancelled else { return }
-            verseTokens = tokens
-            jesusSpans = spans
-            headings = heads
-            speakerLabels = labels
-            verses = rendered
+            verseTokens = bundle.tokens
+            jesusSpans = bundle.jesusSpans
+            headings = bundle.headings
+            speakerLabels = bundle.speakerLabels
+            verses = bundle.verses
         }
         .environment(\.openURL, OpenURLAction { url in
             // Tapping a Strong's number opens its dictionary
