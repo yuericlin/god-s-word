@@ -293,7 +293,7 @@ struct ReaderView: View {
                 }
             }
             .offset(x: showingSettings ? panelWidth
-                    : showingBookmarks ? -270 : 0)
+                    : showingBookmarks ? -300 : 0)
             .shadow(color: .black.opacity(
                         showingSettings || showingBookmarks
                             ? 0.25 : 0),

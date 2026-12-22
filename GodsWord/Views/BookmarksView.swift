@@ -454,7 +454,7 @@ struct BookmarksPanel: View {
             }
         }
         }
-        .frame(width: 270)
+        .frame(width: 300)
         .frame(maxHeight: .infinity)
         .background(.regularMaterial)
         .gesture(
