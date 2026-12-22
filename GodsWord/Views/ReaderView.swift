@@ -19,6 +19,30 @@ let diagLog = Logger(subsystem: "God's Word",
                      category: "SelectionTiming")
 nonisolated(unsafe) var diagRenderCount = 0
 nonisolated(unsafe) var diagTapStart: ContinuousClock.Instant?
+// DIAG v2: verse-string builder accumulation. Builders run
+// inside ForEach closures after RENDER logs, so accumulate
+// and flush on the next render pass or after 300ms idle.
+nonisolated(unsafe) var diagBuildCount = 0
+nonisolated(unsafe) var diagBuildTotalMs = 0.0
+nonisolated(unsafe) var diagBuildMaxMs = 0.0
+func diagRecordBuild(_ ms: Double) {
+    diagBuildCount += 1
+    diagBuildTotalMs += ms
+    diagBuildMaxMs = max(diagBuildMaxMs, ms)
+    if diagBuildCount == 1 {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            diagFlushBuild()
+        }
+    }
+}
+func diagFlushBuild() {
+    guard diagBuildCount > 0 else { return }
+    diagLog.notice("BUILD verses=\(diagBuildCount) total=\(diagBuildTotalMs, format: .fixed(precision: 2))ms max=\(diagBuildMaxMs, format: .fixed(precision: 2))ms")
+    diagBuildCount = 0
+    diagBuildTotalMs = 0
+    diagBuildMaxMs = 0
+}
 func diagMs(_ from: ContinuousClock.Instant) -> Double {
     let d = ContinuousClock.now - from
     return Double(d.components.seconds) * 1000
@@ -327,6 +351,7 @@ struct ReaderView: View {
     /// Link taps inside the reading text (see chapterPane's
     /// openURL environment).
     private func handleOpenURL(_ url: URL) -> OpenURLAction.Result {
+        diagLog.notice("OPENURL scheme=\(url.scheme ?? "nil") host=\(url.host ?? "nil") path=\(url.path)")
         switch url.scheme {
         case "strongs":
             // Tapping a Strong's number opens its dictionary entry.
@@ -469,6 +494,7 @@ struct ReaderView: View {
     }
 
     private var chapterStackContent: some View {
+        diagFlushBuild()
         let diagT0 = ContinuousClock.now
         diagRenderCount += 1
         let ctx = chapterRenderContext()
@@ -1050,6 +1076,8 @@ struct ReaderView: View {
                                  ctx: ChapterRenderContext)
         -> AttributedString
     {
+        let diagB0 = ContinuousClock.now
+        defer { diagRecordBuild(diagMs(diagB0)) }
         var out = attributedVerseNumber(number)
         out += attributedMarks(for: number, ctx: ctx)
         out += AttributedString(" ")
@@ -1168,6 +1196,8 @@ struct ReaderView: View {
                                        ctx: ChapterRenderContext)
         -> AttributedString
     {
+        let diagB0 = ContinuousClock.now
+        defer { diagRecordBuild(diagMs(diagB0)) }
         var out = attributedVerseNumber(number)
         out += attributedMarks(for: number, ctx: ctx)
         out += AttributedString(" ")
