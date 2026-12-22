@@ -4,6 +4,7 @@
 
 import SwiftUI
 import UIKit
+import os
 import SwordReader
 
 /// The reading column's maximum width (REQ-IP-2): on iPad
@@ -12,6 +13,17 @@ import SwordReader
 /// instead of stretching across the screen. Wider than any
 /// iPhone, so iPhone layout is unchanged.
 let readingColumnWidth: CGFloat = 720
+
+// DIAG (diag/selection-timing, never merges): verse-tap timing.
+let diagLog = Logger(subsystem: "God's Word",
+                     category: "SelectionTiming")
+nonisolated(unsafe) var diagRenderCount = 0
+nonisolated(unsafe) var diagTapStart: ContinuousClock.Instant?
+func diagMs(_ from: ContinuousClock.Instant) -> Double {
+    let d = ContinuousClock.now - from
+    return Double(d.components.seconds) * 1000
+        + Double(d.components.attoseconds) / 1e15
+}
 
 /// Whether this device is an iPad (REQ-IP-1): the auxiliary
 /// panel is always shown there, with no toggle button and
@@ -457,8 +469,11 @@ struct ReaderView: View {
     }
 
     private var chapterStackContent: some View {
+        let diagT0 = ContinuousClock.now
+        diagRenderCount += 1
         let ctx = chapterRenderContext()
-        return VStack(alignment: .leading, spacing: 12) {
+        let diagCtxMs = diagMs(diagT0)
+        let diagBody = VStack(alignment: .leading, spacing: 12) {
             Color.clear.frame(height: 0).id("top")
             if personalData.verseByVerse {
                 if useStrongs {
@@ -470,6 +485,10 @@ struct ReaderView: View {
                 paragraphText(ctx: ctx)
             }
         }
+        let diagSinceTap = diagTapStart.map { diagMs($0) } ?? -1
+        let diagTotalMs = diagMs(diagT0)
+        diagLog.notice("RENDER #\(diagRenderCount) ctx=\(diagCtxMs, format: .fixed(precision: 2))ms total=\(diagTotalMs, format: .fixed(precision: 2))ms sinceTap=\(diagSinceTap, format: .fixed(precision: 2))ms selected=\(selectedVerses.count)")
+        return diagBody
         .padding()
         // The reading column (REQ-IP-2): capped and centered
         // on iPad, full width on iPhone.
@@ -673,7 +692,7 @@ struct ReaderView: View {
         // swipe observer in the background above (REQ-GS-2) — not by
         // a SwiftUI drag gesture, whose reported start location
         // proved unreliable on device.
-        .task(id: chapterKey) {
+        .task(id: loadKey) {
             await load()
             applyPendingVerse()
         }
@@ -878,6 +897,13 @@ struct ReaderView: View {
         "\(history.version.id)-\(history.testament)-\(history.book)-\(history.chapter)"
     }
 
+    /// Load identity: chapter plus the settings that gate
+    /// token/span loading, so toggling Strong's or red
+    /// letters reloads what was skipped (Dec 21, 2026).
+    private var loadKey: String {
+        "\(chapterKey)-\(personalData.showStrongs)-\(personalData.showRedLetters)"
+    }
+
     /// All installed versions (downloaded + private imports).
     private func allLibraryVersions() -> [BibleVersion] {
         BibleVersion.allInstalled(in: store)
@@ -978,10 +1004,12 @@ struct ReaderView: View {
     }
 
     private func chapterRenderContext() -> ChapterRenderContext {
+        let diagT0 = ContinuousClock.now
         var ctx = ChapterRenderContext()
         ctx.highlighted = personalData.highlightedVerses(
             testament: history.testament, book: history.book,
             chapter: history.chapter)
+        let diagHlMs = diagMs(diagT0)
         for mark in personalData.bookmarks
         where mark.isAt(testament: history.testament,
                         book: history.book,
@@ -989,6 +1017,7 @@ struct ReaderView: View {
             // A chapter-level flag sits at verse 1 (REQ-BM-17).
             ctx.bookmarkFlags[mark.verse ?? 1, default: []].append(mark)
         }
+        let diagBmMs = diagMs(diagT0) - diagHlMs
         var noteKeys: [Int: [String]] = [:]
         for key in personalData.verseNotes.keys {
             guard let parsed = NoteKey.parse(key),
@@ -998,6 +1027,8 @@ struct ReaderView: View {
             noteKeys[parsed.verse, default: []].append(key)
             ctx.noteCoverage.formUnion(parsed.scope)
         }
+        let diagNoteMs = diagMs(diagT0) - diagHlMs - diagBmMs
+        diagLog.notice("CTX highlights=\(diagHlMs, format: .fixed(precision: 2))ms bookmarks=\(diagBmMs, format: .fixed(precision: 2))ms noteKeys=\(diagNoteMs, format: .fixed(precision: 2))ms")
         let hasBookNote = personalData.bookNote(
             forKey: currentBookNoteKey) != nil
         let hasChapterNote = personalData.chapterNote(
@@ -1937,6 +1968,8 @@ struct ReaderView: View {
     }
 
     private func toggleSelection(_ verse: Int) {
+        diagTapStart = ContinuousClock.now
+        diagLog.notice("TAP verse=\(verse) selected=\(selectedVerses.count) bookmarks=\(personalData.bookmarks.count) verseNotes=\(personalData.verseNotes.count) chapterVerses=\(verses.count)")
         if selectedVerses.contains(verse) {
             selectedVerses.remove(verse)
         } else {
@@ -2081,19 +2114,33 @@ struct ReaderView: View {
                 loadError = "This chapter has no text in this version."
                 return
             }
+            // Load into locals, assign once: one render per
+            // chapter turn instead of five. Tokens/spans load
+            // only when their settings are on.
+            let tokens: [(verse: Int, tokens: [WordToken])] = useStrongs
+                ? await history.version.loadTokens(
+                    testament: history.testament, book: history.book,
+                    chapter: history.chapter)
+                : []
+            let spans: [Int: [(start: Int, end: Int)]] = personalData.showRedLetters
+                ? await history.version.loadJesusSpans(
+                    testament: history.testament, book: history.book,
+                    chapter: history.chapter)
+                : [:]
+            let heads = await history.version.loadHeadings(
+                testament: history.testament, book: history.book,
+                chapter: history.chapter)
+            let labels = await history.version.loadSpeakerLabels(
+                testament: history.testament, book: history.book,
+                chapter: history.chapter)
+            // A fast chapter flip cancels this task; never let
+            // a stale load overwrite the newer chapter.
+            guard !Task.isCancelled else { return }
             verses = rendered
-            verseTokens = await history.version.loadTokens(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
-            jesusSpans = await history.version.loadJesusSpans(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
-            headings = await history.version.loadHeadings(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
-            speakerLabels = await history.version.loadSpeakerLabels(
-                testament: history.testament, book: history.book,
-                chapter: history.chapter)
+            verseTokens = tokens
+            jesusSpans = spans
+            headings = heads
+            speakerLabels = labels
             loadedChapterKey = chapterKey
             personalData.savePosition(ReadingPosition(testament: history.testament,
                                                       book: history.book,
