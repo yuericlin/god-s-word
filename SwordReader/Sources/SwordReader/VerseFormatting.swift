@@ -738,33 +738,100 @@ public enum CommentaryFormatting {
                 from: text.startIndex,
                 to: Range(range, in: text)!.lowerBound)
         }
+        // Range entry: bold heading, then quoted verses
+        // "1 And … 2 The …" — break before each verse
+        // number (no period, so points never collide).
+        var quoteStart: Int?
+        if let m = regex(
+            #"^(.{3,90}?\.)\s+(1)\s+(?=[A-Z\u201C"])"#).first {
+            let headRange = m.range(at: 1)
+            let verseRange = m.range(at: 2)
+            // Confirm a verse sequence follows (2, 3, …).
+            var expectedVerse = 2
+            var verseBreaks: [Int] = []
+            for vm in regex(#"\s(\d{1,3})\s+(?=[A-Z\u201C"])"#) {
+                let nr = vm.range(at: 1)
+                guard let r = Range(nr, in: text),
+                      Int(text[r]) == expectedVerse else { continue }
+                verseBreaks.append(offset(nr))
+                expectedVerse += 1
+            }
+            if expectedVerse >= 4 {
+                plan.bold.append(
+                    offset(headRange)
+                        ..< offset(headRange) + headRange.length)
+                quoteStart = offset(verseRange)
+                plan.breaks.append(quoteStart!)
+                plan.breaks.append(contentsOf: verseBreaks)
+            }
+        }
         // "Note." / "Note," after a leading verse quote.
         if let m = regex(#"\bNote[.,](?=\s)"#).first {
             let start = offset(m.range)
             let prefix = String(chars[..<start])
-            let quoteLed = prefix.range(
+            let quoteLed = quoteStart != nil || prefix.range(
                 of: #"^\s*(Verse\s+)?\d+"#,
                 options: .regularExpression) != nil
-            if quoteLed, start > 0, start < 600 {
+            if quoteLed, start > 0,
+               quoteStart != nil || start < 600 {
                 var end = start
                 while end > 0, chars[end - 1] == " " { end -= 1 }
-                plan.italic = 0 ..< end
+                plan.italic = (quoteStart ?? 0) ..< end
                 plan.breaks.append(start)
                 plan.bold.append(start ..< start + m.range.length)
             }
         }
-        // Sequential numbered points: 1. 2. 3. …
+        // Roman-numeral sections: I. II. III. … in order,
+        // after a sentence end. Lowercase references
+        // ("Prov. ix. 4, 5") never match.
+        let romans = ["I", "II", "III", "IV", "V",
+                      "VI", "VII", "VIII", "IX", "X"]
+        var expectedRoman = 0
+        var romanStarts: [Int] = []
+        for m in regex(
+            #"(?:^|[.!?]\s)(I{1,3}|IV|V|VI{1,3}|IX|X)\.\s+(?=[A-Z\u201C"])"#) {
+            let rr = m.range(at: 1)
+            guard let r = Range(rr, in: text),
+                  expectedRoman < romans.count,
+                  String(text[r]) == romans[expectedRoman]
+            else { continue }
+            let start = offset(rr)
+            if start > 0 { plan.breaks.append(start) }
+            plan.bold.append(start ..< start + rr.length + 1)
+            romanStarts.append(start)
+            expectedRoman += 1
+        }
+        // Sequential numbered points: 1. 2. 3. …, with
+        // restarts ("Now, 1." under a new section).
         var expected = 1
         for m in regex(#"(?:^|\s)(\d{1,2})\.\s+(?=[A-Z\u201C"])"#) {
             let numRange = m.range(at: 1)
             guard let r = Range(numRange, in: text),
-                  Int(text[r]) == expected else { continue }
+                  let num = Int(text[r]) else { continue }
             let start = offset(numRange)
+            let restart = num == 1 && expected > 1
+                && (expected > 2 || romanStarts.contains {
+                    $0 < start })
+            guard num == expected || restart else { continue }
             if start > 0 { plan.breaks.append(start) }
             plan.bold.append(start ..< start + numRange.length + 1)
-            expected += 1
+            expected = num + 1
+        }
+        // Parenthesized points: (1) (2) … in order.
+        var expectedParen = 1
+        for m in regex(#"(?:^|\s)\((\d{1,2})\)\s+(?=[A-Z\u201C"])"#) {
+            let numRange = m.range(at: 1)
+            guard let r = Range(numRange, in: text),
+                  let num = Int(text[r]) else { continue }
+            let start = offset(numRange) - 1
+            let restart = num == 1 && expectedParen > 2
+            guard num == expectedParen || restart else { continue }
+            if start > 0 { plan.breaks.append(start) }
+            plan.bold.append(start ..< start + numRange.length + 2)
+            expectedParen = num + 1
         }
         plan.breaks = Array(Set(plan.breaks)).sorted()
+        plan.bold.sort { $0.lowerBound < $1.lowerBound }
         return plan
     }
 }

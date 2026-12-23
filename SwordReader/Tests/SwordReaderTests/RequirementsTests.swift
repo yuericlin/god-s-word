@@ -2627,6 +2627,50 @@ final class CommentaryFormattingTests: XCTestCase {
         XCTAssertNil(plan.italic)
     }
 
+    func testRangeEntryHeadingAndVerses() {
+        let text = "The Parable of the Marriage Feast. "
+            + "1 And Jesus answered and spake unto them "
+            + "again by parables, and said, 2 The kingdom "
+            + "of heaven is like unto a certain king, "
+            + "3 And sent forth his servants to call them. "
+            + "Note, The feast is prepared."
+        let plan = CommentaryFormatting.plan(for: text)
+        let chars = Array(text)
+        XCTAssertEqual(
+            String(chars[plan.bold[0]]),
+            "The Parable of the Marriage Feast.")
+        // Breaks before 1, 2, 3 and Note.
+        XCTAssertEqual(plan.breaks.count, 4)
+        XCTAssertEqual(
+            plan.italic.map { String(chars[$0].prefix(1)) }, "1")
+    }
+
+    func testRomanSectionsAndPointRestart() {
+        let text = "I. The feast is prepared. 1. First "
+            + "point here. 2. Second point here. "
+            + "II. Gospel calls are represented by an "
+            + "invitation, Prov. ix. 4, 5. Now, 1. The "
+            + "guests are called. 2. They are bidden."
+        let plan = CommentaryFormatting.plan(for: text)
+        let chars = Array(text)
+        let bolded = plan.bold.map { String(chars[$0]) }
+        XCTAssertEqual(
+            bolded, ["I.", "1.", "2.", "II.", "1.", "2."])
+        XCTAssertEqual(plan.breaks.count, 5)
+    }
+
+    func testParenthesizedPoints() {
+        let text = "Observe here (1) The call is gracious. "
+            + "(2) The refusal is sinful. (3) The judgment "
+            + "is sure."
+        let plan = CommentaryFormatting.plan(for: text)
+        let chars = Array(text)
+        XCTAssertEqual(
+            plan.bold.map { String(chars[$0]) },
+            ["(1)", "(2)", "(3)"])
+        XCTAssertEqual(plan.breaks.count, 3)
+    }
+
     func testPlainEntryUnchanged() {
         let plan = CommentaryFormatting.plan(
             for: "A simple remark without structure.")
