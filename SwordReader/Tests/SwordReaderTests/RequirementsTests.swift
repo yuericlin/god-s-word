@@ -2671,6 +2671,124 @@ final class CommentaryFormattingTests: XCTestCase {
         XCTAssertEqual(plan.breaks.count, 3)
     }
 
+    // MHC's actual parenthesized form carries the period
+    // inside: (1.) (2.) — 14,730 occurrences (census
+    // Dec 23, 2026), previously zero hits.
+    func testParenthesizedPointsWithPeriod() {
+        let text = "Note, here, (1.) We were none of us "
+            + "sent into the world to be idle. (2.) We "
+            + "were sent to work. (3.) The work is sure."
+        let plan = CommentaryFormatting.plan(for: text)
+        let chars = Array(text)
+        XCTAssertEqual(
+            plan.bold.map { String(chars[$0]) },
+            ["(1.)", "(2.)", "(3.)"])
+        XCTAssertEqual(plan.breaks.count, 3)
+    }
+
+    // Markup plan from a real MHC excerpt (Matt 22 range
+    // entry): title heading bold on its own line,
+    // superscript verse numbers, italic supplied words,
+    // paragraph break at the x-p milestone.
+    func testMarkupPlanMHCExcerpt() {
+        let raw = "<title type=\"x-s3\">The Parable of "
+            + "the Marriage Feast.</title> "
+            + "<div sID=\"gen23279\" type=\"x-p\"/> "
+            + "<hi type=\"super\">1</hi> And Jesus "
+            + "answered and spake unto them again by "
+            + "parables, and said, "
+            + "<hi type=\"super\">2</hi> The kingdom of "
+            + "heaven is like unto a certain king, which "
+            + "made a marriage for his son, "
+            + "<hi type=\"super\">3</hi> And sent forth "
+            + "his servants. <div eID=\"gen23279\" "
+            + "type=\"x-p\"/> <div sID=\"gen23280\" "
+            + "type=\"x-p\"/> Note, The feast is "
+            + "<hi type=\"italic\">prepared</hi>."
+        let plain = OsisPlain.plainText(from: raw)
+        let plan = CommentaryFormatting.markupPlan(
+            raw: raw, plain: plain)
+        let unwrapped = try! XCTUnwrap(plan)
+        let chars = Array(plain)
+        XCTAssertEqual(
+            unwrapped.bold.map { String(chars[$0]) },
+            ["The Parable of the Marriage Feast."])
+        XCTAssertEqual(
+            unwrapped.superscript.map { String(chars[$0]) },
+            ["1", "2", "3"])
+        XCTAssertEqual(
+            unwrapped.italicRanges.map { String(chars[$0]) },
+            ["prepared"])
+        // Breaks before the quoted verses and before Note.
+        XCTAssertEqual(unwrapped.breaks.count, 2)
+        XCTAssertEqual(
+            String(chars[unwrapped.breaks[0]...].prefix(1)),
+            "1")
+        XCTAssertEqual(
+            String(chars[unwrapped.breaks[1]...].prefix(4)),
+            "Note")
+    }
+
+    // MHCC excerpt: bold "Verses 1-2" heading paragraph,
+    // then the comment paragraph.
+    func testMarkupPlanMHCCExcerpt() {
+        let raw = "<div sID=\"gen10487\" type=\"x-p\"/>"
+            + "<hi type=\"bold\">Verses 1-2</hi> "
+            + "<div eID=\"gen10487\" type=\"x-p\"/> "
+            + "<div sID=\"gen10488\" type=\"introduction\"/> "
+            + "<div sID=\"gen10489\" type=\"x-p\"/> None "
+            + "will find happiness in this world or the "
+            + "next, who do not seek it from Christ."
+        let plain = OsisPlain.plainText(from: raw)
+        let plan = try! XCTUnwrap(
+            CommentaryFormatting.markupPlan(
+                raw: raw, plain: plain))
+        let chars = Array(plain)
+        XCTAssertEqual(
+            plan.bold.map { String(chars[$0]) },
+            ["Verses 1-2"])
+        XCTAssertEqual(plan.breaks.count, 1)
+        XCTAssertEqual(
+            String(chars[plan.breaks[0]...].prefix(4)),
+            "None")
+    }
+
+    // TSK excerpt (ThML): <br/> line breaks, scripRef
+    // inner text kept, and plain text gains the space
+    // that used to glue words ("father.The").
+    func testMarkupPlanTSKExcerpt() {
+        let raw = "that loveth father.<br />"
+            + "<scripRef>22:37; De 33:9</scripRef><br />"
+            + "not.<br /><scripRef>22:8</scripRef>"
+        let plain = OsisPlain.plainText(from: raw)
+        XCTAssertEqual(
+            plain, "that loveth father. 22:37; De 33:9 not. 22:8")
+        let plan = try! XCTUnwrap(
+            CommentaryFormatting.markupPlan(
+                raw: raw, plain: plain))
+        let chars = Array(plain)
+        XCTAssertEqual(plan.lineBreaks.count, 3)
+        XCTAssertEqual(
+            String(chars[plan.lineBreaks[0]...].prefix(5)),
+            "22:37")
+        XCTAssertEqual(
+            String(chars[plan.lineBreaks[1]...].prefix(3)),
+            "not")
+    }
+
+    // No structure in the markup, or a plain text the
+    // markup doesn't re-render to: nil, so the caller
+    // falls back to the pattern plan.
+    func testMarkupPlanFallsBack() {
+        XCTAssertNil(CommentaryFormatting.markupPlan(
+            raw: "A simple remark.",
+            plain: "A simple remark."))
+        XCTAssertNil(CommentaryFormatting.markupPlan(
+            raw: "<div sID=\"a\" type=\"x-p\"/>One. "
+                + "<div sID=\"b\" type=\"x-p\"/>Two.",
+            plain: "Something else entirely."))
+    }
+
     func testPlainEntryUnchanged() {
         let plan = CommentaryFormatting.plan(
             for: "A simple remark without structure.")

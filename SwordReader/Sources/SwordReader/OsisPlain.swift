@@ -303,14 +303,16 @@ public enum OsisPlain {
     }
 
     private static func isLineBreakTag(_ tag: Substring) -> Bool {
-        // tag starts with '<'; check for "<lb" case-insensitively.
-        var it = tag.index(after: tag.startIndex)
-        for expected in ["l", "b"] {
-            guard it < tag.endIndex else { return false }
-            if String(tag[it]).lowercased() != expected { return false }
-            it = tag.index(after: it)
-        }
-        return true
+        // tag starts with '<'; check for "<lb" (OSIS) or
+        // "<br" (ThML, e.g. TSK) case-insensitively, with
+        // a tag-name boundary after it so "<break>" can't
+        // false-match. Either becomes a space in plain
+        // text — without it TSK entries glue words
+        // together ("father.The", census Dec 23, 2026).
+        let name = tag.dropFirst().prefix {
+            !$0.isWhitespace && $0 != "/" && $0 != ">"
+        }.lowercased()
+        return name == "lb" || name == "br"
     }
 
     /// Decodes one entity starting at `i` (which points at '&').

@@ -1170,6 +1170,21 @@ Multiple (KJV Gen 1:1-2):
   in, Settings > Auxiliary > Panel size, as a slider
   snapping to the steps. A stored or restored value outside
   the steps snaps to the nearest one.
+- **REQ-AP-23:** A commentary entry is formatted from its
+  own markup when the markup carries structure: OSIS
+  paragraph milestones (`<div type="x-p">`) become paragraph
+  breaks, `<title>` headings render bold on their own line,
+  `<hi type="super">` verse numbers superscript, bold /
+  italic / small-caps runs keep their styling, and ThML
+  `<br/>` becomes a line break (plain text also gains the
+  space, so words never glue: "father.The"). The plan's
+  offsets index the rendered segment text, and a markup
+  plan is used only when re-rendering the markup reproduces
+  that text exactly; otherwise — and for modules without
+  markup structure — the pattern plan applies (italic verse
+  quote, breaks before "Note" and each numbered point
+  including MHC's "(1.)" form, bold point numbers).
+  Scripture-reference links (REQ-AP-19) survive either way.
 
 ## 16. Module sources
 

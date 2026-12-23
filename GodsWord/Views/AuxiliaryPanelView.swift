@@ -209,8 +209,10 @@ struct AuxiliaryPanelView: View {
     /// Reference segments (REQ-AP-19) for the chapter scope's
     /// grouped entries, keyed by the entry's start verse.
     @State private var commentarySegments: [Int: [ScriptureReferences.Segment]] = [:]
+    @State private var commentaryPlans: [Int: CommentaryFormatting.Plan] = [:]
     /// Book scope: chapter -> start verse -> reference segments.
     @State private var commentaryBookSegments: [Int: [Int: [ScriptureReferences.Segment]]] = [:]
+    @State private var commentaryBookPlans: [Int: [Int: CommentaryFormatting.Plan]] = [:]
     /// A chapter to show in the reference chapter sheet
     /// (REQ-AP-20): a tapped commentary reference, Recents
     /// entry, or highlight.
@@ -1277,7 +1279,8 @@ struct AuxiliaryPanelView: View {
                                                           covering: anchorVerse) {
                     ScrollView {
                         commentaryEntry(entry, reference: "\(history.bookTitle) \(history.chapter)",
-                                        segments: commentarySegments[entry.startVerse])
+                                        segments: commentarySegments[entry.startVerse],
+                                        plan: commentaryPlans[entry.startVerse])
                             .padding(.horizontal)
                             .padding(.bottom, 8)
                     }
@@ -1292,7 +1295,8 @@ struct AuxiliaryPanelView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             ForEach(commentaryChapter, id: \.startVerse) { entry in
                                 commentaryEntry(entry, reference: "\(history.bookTitle) \(history.chapter)",
-                                                segments: commentarySegments[entry.startVerse])
+                                                segments: commentarySegments[entry.startVerse],
+                                                plan: commentaryPlans[entry.startVerse])
                             }
                         }
                         .padding(.horizontal)
@@ -1327,7 +1331,8 @@ struct AuxiliaryPanelView: View {
                                         VStack(alignment: .leading, spacing: 12) {
                                             ForEach(section.entries, id: \.startVerse) { entry in
                                                 commentaryEntry(entry, reference: "\(history.bookTitle) \(section.chapter)",
-                                                                segments: commentaryBookSegments[section.chapter]?[entry.startVerse])
+                                                                segments: commentaryBookSegments[section.chapter]?[entry.startVerse],
+                                                                plan: commentaryBookPlans[section.chapter]?[entry.startVerse])
                                             }
                                         }
                                         .padding(.bottom, 8)
@@ -1350,7 +1355,8 @@ struct AuxiliaryPanelView: View {
     /// way.
     private func commentaryEntry(_ entry: CommentaryGrouping.Entry,
                                  reference: String,
-                                 segments: [ScriptureReferences.Segment]? = nil)
+                                 segments: [ScriptureReferences.Segment]? = nil,
+                                 plan: CommentaryFormatting.Plan? = nil)
         -> some View
     {
         VStack(alignment: .leading, spacing: 4) {
@@ -1360,7 +1366,9 @@ struct AuxiliaryPanelView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(attributedCommentary(
-                segments ?? [.text(entry.text)]))
+                segments ?? [.text(entry.text)],
+                plan: plan
+                    ?? CommentaryFormatting.plan(for: entry.text)))
                 .font(.system(size: personalData.fontSize, design: .serif))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1369,14 +1377,17 @@ struct AuxiliaryPanelView: View {
 
     /// A commentary entry's segments as an attributed string:
     /// references are blue, underlined links (REQ-AP-19); the
-    /// rest is the entry's plain text, formatted per the
-    /// Dec 23, 2026 mockup — italic verse quote, paragraph
-    /// break before "Note" and each numbered point, bold
-    /// point numbers (CommentaryFormatting). Edits apply by
-    /// character offset, so reference links survive.
-    private func attributedCommentary(_ segments: [ScriptureReferences.Segment])
-        -> AttributedString
-    {
+    /// rest is the entry's plain text, formatted by its plan
+    /// — from the entry's own markup when it has structure
+    /// (paragraph breaks, bold headings, superscript verse
+    /// numbers, italic runs, line breaks), else the pattern
+    /// plan (italic verse quote, breaks before "Note" and
+    /// each numbered point, bold point numbers). Edits apply
+    /// by character offset, so reference links survive.
+    private func attributedCommentary(
+        _ segments: [ScriptureReferences.Segment],
+        plan: CommentaryFormatting.Plan
+    ) -> AttributedString {
         var out = AttributedString("")
         for segment in segments {
             switch segment {
@@ -1392,8 +1403,6 @@ struct AuxiliaryPanelView: View {
                 out += run
             }
         }
-        let plan = CommentaryFormatting.plan(
-            for: String(out.characters))
         let base = Font.system(
             size: personalData.fontSize, design: .serif)
         func range(_ r: Range<Int>) -> Range<AttributedString.Index> {
@@ -1403,16 +1412,43 @@ struct AuxiliaryPanelView: View {
                 out.startIndex, offsetByCharacters: r.upperBound)
             return lo ..< hi
         }
-        if let italic = plan.italic {
+        var italics = plan.italicRanges
+        if let italic = plan.italic { italics.append(italic) }
+        for italic in italics {
             out[range(italic)].font = base.italic()
         }
         for bold in plan.bold {
             out[range(bold)].font = base.bold()
         }
-        for offset in plan.breaks.sorted(by: >) {
+        // Bold-and-italic overlaps keep both traits.
+        for bold in plan.bold {
+            for italic in italics {
+                let lo = max(bold.lowerBound, italic.lowerBound)
+                let hi = min(bold.upperBound, italic.upperBound)
+                if lo < hi {
+                    out[range(lo ..< hi)].font =
+                        base.bold().italic()
+                }
+            }
+        }
+        for caps in plan.smallCaps {
+            out[range(caps)].font = base.smallCaps()
+        }
+        // Superscript verse numbers, sized relative to the
+        // reading font like the reader's verse numbers.
+        let superFont = Font.system(
+            size: personalData.fontSize * 0.7, design: .serif)
+        for sup in plan.superscript {
+            out[range(sup)].font = superFont
+            out[range(sup)].baselineOffset =
+                personalData.fontSize * 0.3
+        }
+        let inserts = plan.breaks.map { (offset: $0, text: "\n\n") }
+            + plan.lineBreaks.map { (offset: $0, text: "\n") }
+        for insert in inserts.sorted(by: { $0.offset > $1.offset }) {
             let at = out.index(
-                out.startIndex, offsetByCharacters: offset)
-            out.insert(AttributedString("\n\n"), at: at)
+                out.startIndex, offsetByCharacters: insert.offset)
+            out.insert(AttributedString(insert.text), at: at)
         }
         return out
     }
@@ -1448,12 +1484,15 @@ struct AuxiliaryPanelView: View {
                     rows.map { (verse: $0.verse, text: $0.text) })
                 commentarySegments = segmentsByEntry(rows: rows,
                                                      entries: commentaryChapter)
+                commentaryPlans = plansByEntry(rows: rows,
+                                               entries: commentaryChapter)
             case .book:
                 let count = mod.chapterCount(testament: history.testament,
                                               book: history.book)
                 let chapters = count > 0 ? count : history.chapterCount
                 var sections: [BookSection] = []
                 var bookSegments: [Int: [Int: [ScriptureReferences.Segment]]] = [:]
+                var bookPlans: [Int: [Int: CommentaryFormatting.Plan]] = [:]
                 if chapters > 0 {
                     for c in 1 ... chapters {
                         let rows = try await mod.loadChapterSegments(
@@ -1465,10 +1504,13 @@ struct AuxiliaryPanelView: View {
                         sections.append(BookSection(chapter: c, entries: grouped))
                         bookSegments[c] = segmentsByEntry(rows: rows,
                                                           entries: grouped)
+                        bookPlans[c] = plansByEntry(rows: rows,
+                                                    entries: grouped)
                     }
                 }
                 commentaryBook = sections
                 commentaryBookSegments = bookSegments
+                commentaryBookPlans = bookPlans
             }
             commentaryError = nil
         } catch {
@@ -1478,7 +1520,9 @@ struct AuxiliaryPanelView: View {
             commentaryChapter = []
             commentaryBook = []
             commentarySegments = [:]
+            commentaryPlans = [:]
             commentaryBookSegments = [:]
+            commentaryBookPlans = [:]
             commentaryError = "The \(mod.shortLabel) module couldn't be opened. "
                 + "It may be damaged or missing — re-downloading it from the "
                 + "repository usually fixes this. (\(error.localizedDescription))"
@@ -1491,13 +1535,32 @@ struct AuxiliaryPanelView: View {
     /// whole group.
     private func segmentsByEntry(
         rows: [(verse: Int, text: String,
-                segments: [ScriptureReferences.Segment])],
+                segments: [ScriptureReferences.Segment],
+                plan: CommentaryFormatting.Plan)],
         entries: [CommentaryGrouping.Entry]
     ) -> [Int: [ScriptureReferences.Segment]] {
         var out: [Int: [ScriptureReferences.Segment]] = [:]
         for entry in entries {
             if let row = rows.first(where: { $0.verse == entry.startVerse }) {
                 out[entry.startVerse] = row.segments
+            }
+        }
+        return out
+    }
+
+    /// Formatting plans for each grouped entry, keyed like
+    /// `segmentsByEntry` — the first row's plan serves the
+    /// whole group.
+    private func plansByEntry(
+        rows: [(verse: Int, text: String,
+                segments: [ScriptureReferences.Segment],
+                plan: CommentaryFormatting.Plan)],
+        entries: [CommentaryGrouping.Entry]
+    ) -> [Int: CommentaryFormatting.Plan] {
+        var out: [Int: CommentaryFormatting.Plan] = [:]
+        for entry in entries {
+            if let row = rows.first(where: { $0.verse == entry.startVerse }) {
+                out[entry.startVerse] = row.plan
             }
         }
         return out
