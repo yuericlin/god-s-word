@@ -2581,3 +2581,22 @@ final class LRUCacheTests: XCTestCase {
         XCTAssertEqual(cache.count, 1)
     }
 }
+
+// MARK: - Bookmark target (Dec 23, 2026 regression)
+
+final class BookmarkTargetTests: XCTestCase {
+    func testEmptySelectionTargetsChapter() {
+        XCTAssertNil(BookmarkTargetLogic.bookmarkTarget(
+            selectedVerses: []))
+    }
+
+    func testSingleSelectionTargetsThatVerse() {
+        XCTAssertEqual(BookmarkTargetLogic.bookmarkTarget(
+            selectedVerses: [6]), 6)
+    }
+
+    func testMultipleSelectionTargetsFirstVerse() {
+        XCTAssertEqual(BookmarkTargetLogic.bookmarkTarget(
+            selectedVerses: [9, 6]), 6)
+    }
+}

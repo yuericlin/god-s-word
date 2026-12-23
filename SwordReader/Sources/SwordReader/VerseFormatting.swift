@@ -689,3 +689,15 @@ public enum HistoryLogLogic {
     }
 }
 
+
+/// Bottom-bar bookmark/note target (REQ-BM-13): the first
+/// selected verse, or nil — the chapter as a whole — when
+/// nothing is selected. Resolved at tap time from the
+/// current selection, never captured at render time, so a
+/// selected verse can't be lost to a button swap or stale
+/// sheet state (Dec 23, 2026).
+public enum BookmarkTargetLogic {
+    public static func bookmarkTarget(selectedVerses: Set<Int>) -> Int? {
+        selectedVerses.min()
+    }
+}
