@@ -2600,3 +2600,38 @@ final class BookmarkTargetTests: XCTestCase {
             selectedVerses: [9, 6]), 6)
     }
 }
+
+// MARK: - Commentary formatting (Dec 23, 2026)
+
+final class CommentaryFormattingTests: XCTestCase {
+    func testMHCQuoteNoteAndPoints() {
+        let text = "6 In the house of the righteous is much "
+            + "treasure: but in the revenues of the wicked is "
+            + "trouble. Note, 1. Where righteousness is riches "
+            + "are. 2. God blesses the habitation of the just."
+        let plan = CommentaryFormatting.plan(for: text)
+        XCTAssertEqual(plan.italic?.lowerBound, 0)
+        XCTAssertEqual(plan.bold.count, 3) // Note, 1. 2.
+        XCTAssertEqual(plan.breaks.count, 3)
+        let chars = Array(text)
+        XCTAssertEqual(String(chars[plan.bold[0]]), "Note,")
+        XCTAssertEqual(String(chars[plan.bold[1]]), "1.")
+        XCTAssertEqual(String(chars[plan.bold[2]]), "2.")
+    }
+
+    func testNonSequentialNumbersIgnored() {
+        let text = "Verse 6. Treasure. See Proverbs 15:6. "
+            + "Compare 3. Something else entirely here."
+        let plan = CommentaryFormatting.plan(for: text)
+        XCTAssertTrue(plan.bold.isEmpty)
+        XCTAssertNil(plan.italic)
+    }
+
+    func testPlainEntryUnchanged() {
+        let plan = CommentaryFormatting.plan(
+            for: "A simple remark without structure.")
+        XCTAssertTrue(plan.breaks.isEmpty)
+        XCTAssertTrue(plan.bold.isEmpty)
+        XCTAssertNil(plan.italic)
+    }
+}

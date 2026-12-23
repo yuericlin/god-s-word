@@ -480,12 +480,15 @@ struct AuxiliaryPanelView: View {
                 }
             }
         } label: {
-            HStack(spacing: 2) {
+            HStack(spacing: 5) {
                 Text(resolvedCommentary?.shortLabel ?? "None")
-                Image(systemName: "chevron.down").font(.caption2)
+                    .font(.callout)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(Capsule().fill(Color.primary.opacity(0.24)))
@@ -1356,27 +1359,21 @@ struct AuxiliaryPanelView: View {
                  : "\(reference):\(entry.startVerse)-\(entry.endVerse)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if let segments, segments.contains(where: hasReference) {
-                Text(attributedCommentary(segments))
-                    .font(.system(size: personalData.fontSize, design: .serif))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text(entry.text)
-                    .font(.system(size: personalData.fontSize, design: .serif))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            Text(attributedCommentary(
+                segments ?? [.text(entry.text)]))
+                .font(.system(size: personalData.fontSize, design: .serif))
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .textSelection(.enabled)
     }
 
-    private func hasReference(_ segment: ScriptureReferences.Segment) -> Bool {
-        if case .reference = segment { return true }
-        return false
-    }
-
     /// A commentary entry's segments as an attributed string:
-    /// references are blue, underlined links (REQ-AP-19); the rest
-    /// is the entry's plain text unchanged.
+    /// references are blue, underlined links (REQ-AP-19); the
+    /// rest is the entry's plain text, formatted per the
+    /// Dec 23, 2026 mockup — italic verse quote, paragraph
+    /// break before "Note" and each numbered point, bold
+    /// point numbers (CommentaryFormatting). Edits apply by
+    /// character offset, so reference links survive.
     private func attributedCommentary(_ segments: [ScriptureReferences.Segment])
         -> AttributedString
     {
@@ -1394,6 +1391,28 @@ struct AuxiliaryPanelView: View {
                 }
                 out += run
             }
+        }
+        let plan = CommentaryFormatting.plan(
+            for: String(out.characters))
+        let base = Font.system(
+            size: personalData.fontSize, design: .serif)
+        func range(_ r: Range<Int>) -> Range<AttributedString.Index> {
+            let lo = out.index(
+                out.startIndex, offsetByCharacters: r.lowerBound)
+            let hi = out.index(
+                out.startIndex, offsetByCharacters: r.upperBound)
+            return lo ..< hi
+        }
+        if let italic = plan.italic {
+            out[range(italic)].font = base.italic()
+        }
+        for bold in plan.bold {
+            out[range(bold)].font = base.bold()
+        }
+        for offset in plan.breaks.sorted(by: >) {
+            let at = out.index(
+                out.startIndex, offsetByCharacters: offset)
+            out.insert(AttributedString("\n\n"), at: at)
         }
         return out
     }

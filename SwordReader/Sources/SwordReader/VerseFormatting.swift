@@ -701,3 +701,70 @@ public enum BookmarkTargetLogic {
         selectedVerses.min()
     }
 }
+
+/// Commentary entry formatting (Dec 23, 2026 mockup):
+/// italic verse quote, paragraph break before "Note" and
+/// each numbered point, bold point numbers. Pattern-based
+/// over the entry's plain text — MHC/MHCC entries quote
+/// the verse then "Note, 1. … 2. …"; Clarke/JFB use
+/// sequential numbered points. Numbered points must run
+/// 1, 2, 3… in order, so verse numbers and references
+/// ("15:6.") never match. Returns character-offset edits;
+/// the panel applies them to the attributed string, so
+/// reference links survive untouched.
+public enum CommentaryFormatting {
+    public struct Plan: Equatable, Sendable {
+        /// Offsets where a paragraph break goes before.
+        public var breaks: [Int] = []
+        /// Ranges to bold ("Note.", "1.", …).
+        public var bold: [Range<Int>] = []
+        /// The verse quote to italicize, when identified.
+        public var italic: Range<Int>?
+        public init() {}
+    }
+
+    public static func plan(for text: String) -> Plan {
+        var plan = Plan()
+        let chars = Array(text)
+        func regex(_ pattern: String) -> [NSTextCheckingResult] {
+            guard let re = try? NSRegularExpression(pattern: pattern)
+            else { return [] }
+            return re.matches(
+                in: text,
+                range: NSRange(text.startIndex..., in: text))
+        }
+        func offset(_ range: NSRange) -> Int {
+            text.distance(
+                from: text.startIndex,
+                to: Range(range, in: text)!.lowerBound)
+        }
+        // "Note." / "Note," after a leading verse quote.
+        if let m = regex(#"\bNote[.,](?=\s)"#).first {
+            let start = offset(m.range)
+            let prefix = String(chars[..<start])
+            let quoteLed = prefix.range(
+                of: #"^\s*(Verse\s+)?\d+"#,
+                options: .regularExpression) != nil
+            if quoteLed, start > 0, start < 600 {
+                var end = start
+                while end > 0, chars[end - 1] == " " { end -= 1 }
+                plan.italic = 0 ..< end
+                plan.breaks.append(start)
+                plan.bold.append(start ..< start + m.range.length)
+            }
+        }
+        // Sequential numbered points: 1. 2. 3. …
+        var expected = 1
+        for m in regex(#"(?:^|\s)(\d{1,2})\.\s+(?=[A-Z\u{201C}"])"#) {
+            let numRange = m.range(at: 1)
+            guard let r = Range(numRange, in: text),
+                  Int(text[r]) == expected else { continue }
+            let start = offset(numRange)
+            if start > 0 { plan.breaks.append(start) }
+            plan.bold.append(start ..< start + numRange.length + 1)
+            expected += 1
+        }
+        plan.breaks = Array(Set(plan.breaks)).sorted()
+        return plan
+    }
+}
