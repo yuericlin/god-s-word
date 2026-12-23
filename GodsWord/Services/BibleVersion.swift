@@ -5,7 +5,7 @@
 import Foundation
 import SwordReader
 
-enum BibleVersion: Identifiable, Equatable {
+enum BibleVersion: Identifiable, Equatable, Sendable {
     case sword(InstalledModule)
     case `private`(PrivateBible)
 
@@ -61,28 +61,9 @@ enum BibleVersion: Identifiable, Equatable {
         }
     }
 
-    /// Source group name shown in the library.
-    var sourceName: String {
-        switch self {
-        case .sword: return "CrossWire"
-        case .private: return "Private"
-        }
-    }
-
     var isPrivate: Bool {
         if case .private = self { return true }
         return false
-    }
-
-    /// The public source's base URL (shown in the library). Private
-    /// versions are local files and have no URL.
-    var sourceURL: URL? {
-        switch self {
-        case .sword:
-            return URL(string: "https://crosswire.org/ftpmirror/pub/sword/raw")
-        case .private:
-            return nil
-        }
     }
 
     var supportsStrongs: Bool {
@@ -338,6 +319,19 @@ enum BibleVersion: Identifiable, Equatable {
             }
             return (verse: entry.verse, tokens: marked)
         }
+    }
+
+    /// Strong's word tokens for one chapter with no
+    /// Jesus-speech marking and no span fallback — for
+    /// callers that only need the numbers (the search
+    /// index build, REQ-ST-9), where `loadTokens` would
+    /// also derive red-letter spans as a side effect.
+    func loadPlainTokens(testament: Int, book: Int, chapter: Int) async
+        -> [(verse: Int, tokens: [WordToken])]
+    {
+        guard case .sword(let m) = self, m.info.supportsStrongs else { return [] }
+        guard let mod = try? await ModuleLoader.shared.module(for: m) else { return [] }
+        return mod.chapterTokens(testament: testament, book: book, chapter: chapter)
     }
 
     /// Jesus-speech character spans per verse for one chapter:

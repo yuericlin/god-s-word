@@ -21,7 +21,6 @@ public actor ModuleLoader {
     }
 
     public func evict(_ moduleID: String) { cache.removeValue(forKey: moduleID) }
-    public func evictAll() { cache.removeAll() }
 }
 
 public enum LoaderError: Error {

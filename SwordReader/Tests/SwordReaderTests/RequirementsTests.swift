@@ -1613,6 +1613,16 @@ final class SectionHeadingRequirementsTests: XCTestCase {
         XCTAssertTrue(gated.tokens.isEmpty)
         XCTAssertTrue(gated.jesusSpans.isEmpty)
         XCTAssertEqual(gated.verses.map { $0.text }, bundle.verses.map { $0.text })
+
+        // Commentary single parse: plain+raw rows equal
+        // composing chapter(...) and chapterRaw(...).
+        let rows = module.chapterPlainAndRaw(testament: 1, book: 1, chapter: 1)
+        XCTAssertEqual(rows.map { $0.verse },
+                       module.chapter(testament: 1, book: 1, chapter: 1).map { $0.verse })
+        XCTAssertEqual(rows.map { $0.text },
+                       module.chapter(testament: 1, book: 1, chapter: 1).map { $0.text })
+        XCTAssertEqual(rows.map { $0.raw },
+                       module.chapterRaw(testament: 1, book: 1, chapter: 1).map { $0.raw })
     }
 }
 
@@ -2514,5 +2524,29 @@ final class WhitespaceSanitizationTests: XCTestCase {
         XCTAssertEqual(loaded.map { $0.id }, ["GzVer"])
         XCTAssertEqual(loaded.first?.verse(book: 1, chapter: 1, verse: 1),
                        "gz text")
+    }
+
+    /// loadAll caches decoded Bibles per folder, but any
+    /// file change (replace, delete) invalidates by
+    /// fingerprint — never a stale copy.
+    func testLoadAllCacheInvalidatesOnChange() throws {
+        let dir = bk7Dir("cache")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try PrivateBibleStore.save(
+            bk7Bible(id: "CacheVer", name: "First", verse: "one"),
+            into: dir)
+        XCTAssertEqual(PrivateBibleStore.loadAll(in: dir).first?.name,
+                       "First")
+        XCTAssertEqual(PrivateBibleStore.loadAll(in: dir).first?.name,
+                       "First")
+        try PrivateBibleStore.save(
+            bk7Bible(id: "CacheVer", name: "Second Longer",
+                     verse: "two two"),
+            into: dir)
+        XCTAssertEqual(PrivateBibleStore.loadAll(in: dir).first?.name,
+                       "Second Longer")
+        try FileManager.default.removeItem(
+            at: dir.appendingPathComponent("CacheVer.json"))
+        XCTAssertTrue(PrivateBibleStore.loadAll(in: dir).isEmpty)
     }
 }

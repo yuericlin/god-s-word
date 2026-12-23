@@ -56,12 +56,20 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
     }
 
+    /// System voices, enumerated once: speechVoices() walks
+    /// every installed voice, and both the read-aloud button
+    /// check and voice picking asked per use. A voice
+    /// installed while the app runs appears next launch —
+    /// the same trade-off Settings already makes.
+    nonisolated static let cachedVoices =
+        AVSpeechSynthesisVoice.speechVoices()
+
     /// Whether iOS has a voice for this language at all
     /// (REQ-RA-1): the read-aloud button appears only then.
     nonisolated static func isSupported(language: String) -> Bool {
         SpeechText.voiceLanguage(
             for: language,
-            available: AVSpeechSynthesisVoice.speechVoices().map(\.language)
+            available: cachedVoices.map(\.language)
         ) != nil
     }
 
@@ -146,7 +154,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     /// The installed voices, reduced to what selection needs
     /// (REQ-RA-7/RA-8).
     private static func candidates() -> [SpeechText.VoiceCandidate] {
-        AVSpeechSynthesisVoice.speechVoices().map { voice in
+        cachedVoices.map { voice in
             SpeechText.VoiceCandidate(
                 identifier: voice.identifier,
                 language: voice.language,

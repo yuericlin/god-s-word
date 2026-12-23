@@ -50,7 +50,9 @@ final class SearchSession {
     /// nil until one is picked, which reads as the current
     /// book.
     var scopeBookOverall: Int?
-    var hits: [BibleSearch.Hit] = []
+    var hits: [BibleSearch.Hit] = [] {
+        didSet { derivedCache = nil }
+    }
     var shownCount = SearchSession.pageSize
     /// The version this search runs in, by id; nil until a
     /// search runs or a version is picked, which reads as
@@ -62,9 +64,38 @@ final class SearchSession {
     /// results whenever a search runs — kept in memory
     /// only, like the hits themselves; of the fuzzy
     /// state, only the floor is remembered.
-    var fuzzyHits: [BibleSearch.ScoredHit] = []
+    var fuzzyHits: [BibleSearch.ScoredHit] = [] {
+        didSet { derivedCache = nil }
+    }
     var corrections: [String: String] = [:]
-    var fuzzyFloor = SearchSession.fuzzyStartFloor
+    var fuzzyFloor = SearchSession.fuzzyStartFloor {
+        didSet { derivedCache = nil }
+    }
+
+    /// Fuzzy hits above the display floor and the distinct
+    /// book count across both tiers, memoized: the results
+    /// body re-ran the filter and the Set build on every
+    /// pass (each keystroke included).
+    @ObservationIgnored
+    private var derivedCache:
+        (displayedFuzzy: [BibleSearch.ScoredHit], bookCount: Int)?
+
+    var displayedFuzzy: [BibleSearch.ScoredHit] { derived.displayedFuzzy }
+    var resultBookCount: Int { derived.bookCount }
+
+    private var derived:
+        (displayedFuzzy: [BibleSearch.ScoredHit], bookCount: Int)
+    {
+        if let derivedCache { return derivedCache }
+        let displayed = fuzzyHits.filter {
+            $0.score >= fuzzyFloor - 0.000001
+        }
+        let books = Set(hits.map(\.overall)
+            + displayed.map { $0.hit.overall }).count
+        let value = (displayedFuzzy: displayed, bookCount: books)
+        derivedCache = value
+        return value
+    }
 
     private let defaults = UserDefaults.standard
 
@@ -393,16 +424,13 @@ struct BibleSearchView: View {
             Spacer()
         } else if session.hasResults,
                   !session.hits.isEmpty || !session.fuzzyHits.isEmpty {
-            let displayedFuzzy = session.fuzzyHits.filter {
-                $0.score >= session.fuzzyFloor - 0.000001
-            }
+            let displayedFuzzy = session.displayedFuzzy
             let shownExact = Array(session.hits.prefix(session.shownCount))
             let shownFuzzy = Array(displayedFuzzy.prefix(
                 max(0, session.shownCount - shownExact.count)))
             let shownTotal = shownExact.count + shownFuzzy.count
             let poolTotal = session.hits.count + displayedFuzzy.count
-            let bookCount = Set(session.hits.map(\.overall)
-                + displayedFuzzy.map { $0.hit.overall }).count
+            let bookCount = session.resultBookCount
             VStack(alignment: .leading, spacing: 8) {
                 Text(countLine(shown: shownTotal, total: poolTotal,
                                fuzzy: displayedFuzzy.count,

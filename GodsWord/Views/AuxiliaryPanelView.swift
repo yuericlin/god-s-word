@@ -2543,7 +2543,9 @@ struct ReferenceChapterView: View {
                     StrongsDefinitionView(key: key, version: version)
                 }
             }
-            .task(id: "\(personalData.showStrongs)-\(personalData.showRedLetters)") {
+            .task(id: "\(version.id)-\(target.testament)-\(target.book)"
+                  + "-\(target.chapter)-\(personalData.showStrongs)"
+                  + "-\(personalData.showRedLetters)") {
                 // One parse into locals, assign once;
                 // tokens/spans only when their settings are on.
                 let bundle = (try? await version.loadChapterBundle(
