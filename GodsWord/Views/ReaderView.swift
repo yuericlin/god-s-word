@@ -116,15 +116,22 @@ struct ReaderView: View {
     @State private var showingChapterNoteEditor = false
     @State private var showingBookNoteEditor = false
     @State private var showingCompare = false
-    @State private var showingAssignBookmark = false
-    /// The verse the Assign sheet targets: nil for a chapter
-    /// target (the bottom bar), the selection's target
-    /// verse for the selection bar's Bookmark action
-    /// (REQ-BM-13).
-    @State private var assignVerse: Int?
-    /// The selection bar's Bookmark removal awaits its
-    /// confirmation dialog (REQ-BM-13).
-    @State private var confirmingUnmark = false
+    /// The Assign sheet's target, captured atomically with
+    /// presentation (item-based sheet): verse nil for a
+    /// chapter target, the selection's target verse
+    /// otherwise (REQ-BM-13). Separate showing/verse state
+    /// could present stale — chapter sheet for a selected
+    /// verse (Dec 23, 2026).
+    @State private var assignTarget: AssignTarget?
+    /// Bookmark removal awaits its confirmation dialog,
+    /// carrying the target captured at tap time.
+    @State private var confirmingUnmark: AssignTarget?
+
+    /// Identifiable Assign-sheet target (verse nil = chapter).
+    private struct AssignTarget: Identifiable {
+        let verse: Int?
+        var id: String { verse.map(String.init) ?? "chapter" }
+    }
     /// A new, unsaved bookmark started in the Assign sheet; its editor opens
     /// once that sheet has closed (presenting two sheets at once is unreliable).
     @State private var pendingNewBookmark: Bookmark?
@@ -775,13 +782,13 @@ struct ReaderView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingAssignBookmark, onDismiss: {
+        .sheet(item: $assignTarget, onDismiss: {
             if let created = pendingNewBookmark {
                 bookmarkToEdit = created
                 pendingNewBookmark = nil
             }
-        }) {
-            AssignBookmarkView(history: history, verse: assignVerse,
+        }) { target in
+            AssignBookmarkView(history: history, verse: target.verse,
                                onCreate: { pendingNewBookmark = $0 })
                 .environmentObject(personalData)
         }
@@ -1570,17 +1577,7 @@ struct ReaderView: View {
     /// the reading area's menu, so it neither lights this
     /// button nor is removed by it.
     private var selectionTargetVerse: Int? {
-        selectedVerses.min()
-    }
-
-    /// Whether a bookmark already sits exactly at the selection's
-    /// target: tapping the bar's Bookmark then asks to remove
-    /// it (the label stays "Bookmark" in both states).
-    private var selectionBookmarked: Bool {
-        personalData.bookmarks.contains {
-            $0.isAt(testament: history.testament, book: history.book,
-                    chapter: history.chapter, verse: selectionTargetVerse)
-        }
+        BookmarkTargetLogic.bookmarkTarget(selectedVerses: selectedVerses)
     }
 
     /// Whether the clipboard still holds this selection's
@@ -1620,11 +1617,11 @@ struct ReaderView: View {
     /// bookmarked target (REQ-BM-13), once its confirmation
     /// is given: deletes the bookmark(s) there, then clears
     /// the selection.
-    private func unmarkSelection() {
+    private func unmarkSelection(target: AssignTarget) {
         for mark in personalData.bookmarks where
             mark.isAt(testament: history.testament, book: history.book,
                       chapter: history.chapter,
-                      verse: selectionTargetVerse) {
+                      verse: target.verse) {
             personalData.deleteBookmark(mark)
         }
         selectedVerses = []
@@ -1765,15 +1762,14 @@ struct ReaderView: View {
                     Rectangle()
                         .fill(Color.secondary.opacity(0.4))
                         .frame(width: 1, height: bottomRowHeight * 22 / 28)
-                    if !selectedVerses.isEmpty {
-                        selectionActionButtons
-                            .id("selectionActions")
-                    } else {
-                        // Bookmark/note without selecting a
-                        // verse first (Dec 21, 2026): they act
-                        // on the chapter.
-                        chapterActionButtons
-                    }
+                    // Bookmark/note are always present and
+                    // resolve their target at tap time —
+                    // selection's first verse, else the
+                    // chapter (Dec 21, 2026). One button
+                    // each, never swapped: a tap during the
+                    // selection animation can't hit an
+                    // outgoing chapter button (Dec 23, 2026).
+                    bottomActionButtons
                 }
                 .font(.system(size: bottomIconSize))
                 .frame(height: bottomRowHeight)
@@ -1829,122 +1825,127 @@ struct ReaderView: View {
     /// copied text.
     /// Tapping toggles, exactly as the old text bar did;
     /// VoiceOver keeps the actions' names.
-    /// Whether a chapter-level bookmark sits on this
-    /// chapter (verse nil).
-    private var chapterBookmarked: Bool {
-        personalData.bookmarks.contains {
-            $0.isAt(testament: history.testament, book: history.book,
-                    chapter: history.chapter, verse: nil)
-        }
-    }
-
     private var chapterHasNote: Bool {
         personalData.chapterNote(forKey: currentChapterNoteKey) != nil
     }
 
-    /// Bookmark and note for the chapter, shown in the
-    /// bottom pill when no verses are selected so neither
-    /// needs a selection first (Dec 21, 2026). Same flows
-    /// as the long-press menu: assign/remove chapter
-    /// bookmark, chapter note editor. Yellow when active,
-    /// as in the selection bar.
+    /// The bottom row's action buttons. Bookmark and note
+    /// are single buttons present with or without a
+    /// selection, resolving their target at tap time from
+    /// the current selection (first selected verse, else
+    /// the chapter) — never swapped views, so a quick tap
+    /// right after selecting can't land on an outgoing
+    /// chapter button (Dec 23, 2026). Copy/Marker/Compare/
+    /// Close appear only with a selection, around them, in
+    /// the established order. Yellow/filled state follows
+    /// whichever target is current.
     @ViewBuilder
-    private var chapterActionButtons: some View {
-        if chapterBookmarked {
-            Button { confirmingUnmark = true } label: {
-                Image(systemName: "bookmark.fill")
-                    .foregroundStyle(Color.yellow)
-            }
-            .accessibilityLabel("Bookmark")
-            .confirmationDialog(
-                "Remove this bookmark?",
-                isPresented: $confirmingUnmark,
-                titleVisibility: .visible)
-            {
-                Button("Delete", role: .destructive) {
-                    unmarkSelection()
+    private var bottomActionButtons: some View {
+        if !selectedVerses.isEmpty {
+            Button { copySelectedVerses() } label: {
+                if selectionCopied {
+                    Image(systemName: "square.fill.on.square.fill")
+                        .foregroundStyle(Color.yellow)
+                } else {
+                    Image(systemName: "square.on.square")
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("The bookmark at \(history.bookTitle) "
-                    + "\(history.chapter) will be removed.")
             }
-        } else {
-            Button {
-                assignVerse = nil
-                showingAssignBookmark = true
-            } label: {
-                Image(systemName: "bookmark")
-            }
-            .accessibilityLabel("Bookmark")
+            .accessibilityLabel("Copy")
+            .id("selectionActions")
         }
-        Button { openChapterNoteEditor() } label: {
-            if chapterHasNote {
-                Image(systemName: "square.and.pencil")
-                    .foregroundStyle(Color.yellow)
+        bookmarkButton
+        if !selectedVerses.isEmpty {
+            if selectionFullyHighlighted {
+                Button { unhighlightSelection() } label: {
+                    Image(systemName: "highlighter")
+                        .foregroundStyle(Color.yellow)
+                }
+                .accessibilityLabel("Marker")
             } else {
-                Image(systemName: "square.and.pencil")
+                Button { highlightSelection() } label: {
+                    Image(systemName: "highlighter")
+                }
+                .accessibilityLabel("Marker")
             }
         }
-        .accessibilityLabel("Note")
+        noteButton
+        if !selectedVerses.isEmpty {
+            Button { showingCompare = true } label: {
+                Image(systemName: "rectangle.split.2x1")
+            }
+            .accessibilityLabel("Compare")
+            Button { selectedVerses = [] } label: {
+                Image(systemName: "xmark")
+            }
+            .accessibilityLabel("Close")
+        }
+    }
+
+    /// Whether a bookmark sits at the current target: the
+    /// selection's first verse, or the chapter (verse nil)
+    /// with no selection.
+    private var currentTargetBookmarked: Bool {
+        personalData.bookmarks.contains {
+            $0.isAt(testament: history.testament, book: history.book,
+                    chapter: history.chapter, verse: selectionTargetVerse)
+        }
     }
 
     @ViewBuilder
-    private var selectionActionButtons: some View {
-
-        Button { copySelectedVerses() } label: {
-            if selectionCopied {
-                Image(systemName: "square.fill.on.square.fill")
-                    .foregroundStyle(Color.yellow)
-            } else {
-                Image(systemName: "square.on.square")
-            }
-        }
-        .accessibilityLabel("Copy")
-        if selectionBookmarked {
-            Button { confirmingUnmark = true } label: {
+    private var bookmarkButton: some View {
+        if currentTargetBookmarked {
+            Button {
+                confirmingUnmark = AssignTarget(
+                    verse: BookmarkTargetLogic.bookmarkTarget(
+                        selectedVerses: selectedVerses))
+            } label: {
                 Image(systemName: "bookmark.fill")
                     .foregroundStyle(Color.yellow)
             }
             .accessibilityLabel("Bookmark")
             .confirmationDialog(
                 "Remove this bookmark?",
-                isPresented: $confirmingUnmark,
-                titleVisibility: .visible)
-            {
+                isPresented: Binding(
+                    get: { confirmingUnmark != nil },
+                    set: { if !$0 { confirmingUnmark = nil } }),
+                titleVisibility: .visible,
+                presenting: confirmingUnmark)
+            { target in
                 Button("Delete", role: .destructive) {
-                    unmarkSelection()
+                    unmarkSelection(target: target)
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                if let verse = selectionTargetVerse {
+            } message: { target in
+                if let verse = target.verse {
                     Text("The bookmark at \(history.bookTitle) "
                         + "\(history.chapter):\(verse) will be removed.")
+                } else {
+                    Text("The bookmark at \(history.bookTitle) "
+                        + "\(history.chapter) will be removed.")
                 }
             }
         } else {
             Button {
-                assignVerse = selectionTargetVerse
-                showingAssignBookmark = true
+                assignTarget = AssignTarget(
+                    verse: BookmarkTargetLogic.bookmarkTarget(
+                        selectedVerses: selectedVerses))
             } label: {
                 Image(systemName: "bookmark")
             }
             .accessibilityLabel("Bookmark")
         }
-        if selectionFullyHighlighted {
-            Button { unhighlightSelection() } label: {
-                Image(systemName: "highlighter")
-                    .foregroundStyle(Color.yellow)
+    }
+
+    private var noteButton: some View {
+        Button {
+            if selectedVerses.isEmpty {
+                openChapterNoteEditor()
+            } else {
+                openNoteEditorForSelection()
             }
-            .accessibilityLabel("Marker")
-        } else {
-            Button { highlightSelection() } label: {
-                Image(systemName: "highlighter")
-            }
-            .accessibilityLabel("Marker")
-        }
-        Button { openNoteEditorForSelection() } label: {
-            if selectionHasNotes {
+        } label: {
+            if selectedVerses.isEmpty ? chapterHasNote
+                : selectionHasNotes {
                 Image(systemName: "square.and.pencil")
                     .foregroundStyle(Color.yellow)
             } else {
@@ -1952,14 +1953,6 @@ struct ReaderView: View {
             }
         }
         .accessibilityLabel("Note")
-        Button { showingCompare = true } label: {
-            Image(systemName: "rectangle.split.2x1")
-        }
-        .accessibilityLabel("Compare")
-        Button { selectedVerses = [] } label: {
-            Image(systemName: "xmark")
-        }
-        .accessibilityLabel("Close")
     }
 
     private func toggleSelection(_ verse: Int) {

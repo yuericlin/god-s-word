@@ -72,21 +72,50 @@ public struct CommentaryModule: Identifiable, Equatable, Sendable {
     /// the segments `ScriptureReferences` finds in the entry's raw
     /// markup and prose. Modules without reference markup get
     /// prose detection only, so callers can render uniformly.
+    /// Each row also carries its formatting plan: from the
+    /// entry's own markup when it has structure (paragraph
+    /// milestones, headings, highlighted runs, line breaks —
+    /// Dec 23, 2026 census), else the pattern plan over the
+    /// plain text.
     public func loadChapterSegments(testament: Int, book: Int, chapter: Int)
         async throws
         -> [(verse: Int, text: String,
-             segments: [ScriptureReferences.Segment])]
+             segments: [ScriptureReferences.Segment],
+             plan: CommentaryFormatting.Plan)]
     {
         let mod = try await ModuleLoader.shared.module(for: installed)
+        // A range entry repeats at every verse it covers;
+        // its plan is computed once per chapter.
+        var planCache: [String: CommentaryFormatting.Plan] = [:]
         return mod.chapterPlainAndRaw(testament: testament,
                                       book: book, chapter: chapter)
             .filter { !$0.text.isEmpty }
             .map { row in
-                (verse: row.verse, text: row.text,
-                 segments: ScriptureReferences.segments(
-                     plain: row.text,
-                     raw: row.raw,
-                     testament: testament, book: book, chapter: chapter))
+                let segments = ScriptureReferences.segments(
+                    plain: row.text,
+                    raw: row.raw,
+                    testament: testament, book: book, chapter: chapter)
+                // The plan indexes the text the panel
+                // actually renders — the segments' text —
+                // so its offsets can never drift from the
+                // attributed string they are applied to.
+                let rendered = segments.map { segment in
+                    switch segment {
+                    case .text(let s): return s
+                    case .reference(let display, _): return display
+                    }
+                }.joined()
+                let plan: CommentaryFormatting.Plan
+                if let cached = planCache[row.raw] {
+                    plan = cached
+                } else {
+                    plan = CommentaryFormatting.markupPlan(
+                        raw: row.raw, plain: rendered)
+                        ?? CommentaryFormatting.plan(for: rendered)
+                    planCache[row.raw] = plan
+                }
+                return (verse: row.verse, text: row.text,
+                        segments: segments, plan: plan)
             }
     }
 }

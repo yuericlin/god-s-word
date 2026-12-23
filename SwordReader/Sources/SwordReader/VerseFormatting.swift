@@ -689,3 +689,481 @@ public enum HistoryLogLogic {
     }
 }
 
+
+/// Bottom-bar bookmark/note target (REQ-BM-13): the first
+/// selected verse, or nil — the chapter as a whole — when
+/// nothing is selected. Resolved at tap time from the
+/// current selection, never captured at render time, so a
+/// selected verse can't be lost to a button swap or stale
+/// sheet state (Dec 23, 2026).
+public enum BookmarkTargetLogic {
+    public static func bookmarkTarget(selectedVerses: Set<Int>) -> Int? {
+        selectedVerses.min()
+    }
+}
+
+/// Commentary entry formatting (Dec 23, 2026 mockup):
+/// italic verse quote, paragraph break before "Note" and
+/// each numbered point, bold point numbers. Pattern-based
+/// over the entry's plain text — MHC/MHCC entries quote
+/// the verse then "Note, 1. … 2. …"; Clarke/JFB use
+/// sequential numbered points. Numbered points must run
+/// 1, 2, 3… in order, so verse numbers and references
+/// ("15:6.") never match. Returns character-offset edits;
+/// the panel applies them to the attributed string, so
+/// reference links survive untouched.
+public enum CommentaryFormatting {
+    public struct Plan: Equatable, Sendable {
+        /// Offsets where a paragraph break goes before.
+        public var breaks: [Int] = []
+        /// Offsets where a single line break goes before
+        /// (ThML `<br/>`, table rows, poetry lines).
+        public var lineBreaks: [Int] = []
+        /// Ranges to bold ("Note.", "1.", headings, …).
+        public var bold: [Range<Int>] = []
+        /// The verse quote to italicize, when identified
+        /// by the pattern plan.
+        public var italic: Range<Int>?
+        /// Italic ranges from markup (`<hi type="italic">`).
+        public var italicRanges: [Range<Int>] = []
+        /// Superscript ranges from markup
+        /// (`<hi type="super">` verse numbers).
+        public var superscript: [Range<Int>] = []
+        /// Small-caps ranges from markup
+        /// (`<hi type="small-caps">`).
+        public var smallCaps: [Range<Int>] = []
+        public init() {}
+
+        /// True when the plan carries no formatting at all.
+        public var isEmpty: Bool {
+            breaks.isEmpty && lineBreaks.isEmpty
+                && bold.isEmpty && italic == nil
+                && italicRanges.isEmpty
+                && superscript.isEmpty && smallCaps.isEmpty
+        }
+    }
+
+    public static func plan(for text: String) -> Plan {
+        var plan = Plan()
+        let chars = Array(text)
+        func regex(_ pattern: String) -> [NSTextCheckingResult] {
+            guard let re = try? NSRegularExpression(pattern: pattern)
+            else { return [] }
+            return re.matches(
+                in: text,
+                range: NSRange(text.startIndex..., in: text))
+        }
+        func offset(_ range: NSRange) -> Int {
+            text.distance(
+                from: text.startIndex,
+                to: Range(range, in: text)!.lowerBound)
+        }
+        // Range entry: bold heading, then quoted verses
+        // "1 And … 2 The …" — break before each verse
+        // number (no period, so points never collide).
+        var quoteStart: Int?
+        if let m = regex(
+            #"^(.{3,90}?\.)\s+(1)\s+(?=[A-Z\u201C"])"#).first {
+            let headRange = m.range(at: 1)
+            let verseRange = m.range(at: 2)
+            // Confirm a verse sequence follows (2, 3, …).
+            var expectedVerse = 2
+            var verseBreaks: [Int] = []
+            for vm in regex(#"\s(\d{1,3})\s+(?=[A-Z\u201C"])"#) {
+                let nr = vm.range(at: 1)
+                guard let r = Range(nr, in: text),
+                      Int(text[r]) == expectedVerse else { continue }
+                verseBreaks.append(offset(nr))
+                expectedVerse += 1
+            }
+            if expectedVerse >= 4 {
+                plan.bold.append(
+                    offset(headRange)
+                        ..< offset(headRange) + headRange.length)
+                quoteStart = offset(verseRange)
+                plan.breaks.append(quoteStart!)
+                plan.breaks.append(contentsOf: verseBreaks)
+            }
+        }
+        // "Note." / "Note," after a leading verse quote.
+        if let m = regex(#"\bNote[.,](?=\s)"#).first {
+            let start = offset(m.range)
+            let prefix = String(chars[..<start])
+            let quoteLed = quoteStart != nil || prefix.range(
+                of: #"^\s*(Verse\s+)?\d+"#,
+                options: .regularExpression) != nil
+            if quoteLed, start > 0,
+               quoteStart != nil || start < 600 {
+                var end = start
+                while end > 0, chars[end - 1] == " " { end -= 1 }
+                plan.italic = (quoteStart ?? 0) ..< end
+                plan.breaks.append(start)
+                plan.bold.append(start ..< start + m.range.length)
+            }
+        }
+        // Roman-numeral sections: I. II. III. … in order,
+        // after a sentence end. Lowercase references
+        // ("Prov. ix. 4, 5") never match.
+        let romans = ["I", "II", "III", "IV", "V",
+                      "VI", "VII", "VIII", "IX", "X"]
+        var expectedRoman = 0
+        var romanStarts: [Int] = []
+        for m in regex(
+            #"(?:^|[.!?]\s)(I{1,3}|IV|V|VI{1,3}|IX|X)\.\s+(?=[A-Z\u201C"])"#) {
+            let rr = m.range(at: 1)
+            guard let r = Range(rr, in: text),
+                  expectedRoman < romans.count,
+                  String(text[r]) == romans[expectedRoman]
+            else { continue }
+            let start = offset(rr)
+            if start > 0 { plan.breaks.append(start) }
+            plan.bold.append(start ..< start + rr.length + 1)
+            romanStarts.append(start)
+            expectedRoman += 1
+        }
+        // Sequential numbered points: 1. 2. 3. …, with
+        // restarts ("Now, 1." under a new section).
+        var expected = 1
+        for m in regex(#"(?:^|\s)(\d{1,2})\.\s+(?=[A-Z\u201C"])"#) {
+            let numRange = m.range(at: 1)
+            guard let r = Range(numRange, in: text),
+                  let num = Int(text[r]) else { continue }
+            let start = offset(numRange)
+            let restart = num == 1 && expected > 1
+                && (expected > 2 || romanStarts.contains {
+                    $0 < start })
+            guard num == expected || restart else { continue }
+            if start > 0 { plan.breaks.append(start) }
+            plan.bold.append(start ..< start + numRange.length + 1)
+            expected = num + 1
+        }
+        // Parenthesized points: (1.) (2.) … in order —
+        // MHC's form carries the period inside the parens
+        // (14,730 occurrences, census Dec 23, 2026); the
+        // bare (1) form is accepted too.
+        var expectedParen = 1
+        for m in regex(
+            #"(?:^|\s)(\((\d{1,2})\.?\))\s+(?=[A-Z\u201C"])"#) {
+            let wholeRange = m.range(at: 1)
+            let numRange = m.range(at: 2)
+            guard let r = Range(numRange, in: text),
+                  let num = Int(text[r]) else { continue }
+            let start = offset(wholeRange)
+            let restart = num == 1 && expectedParen > 2
+            guard num == expectedParen || restart else { continue }
+            if start > 0 { plan.breaks.append(start) }
+            plan.bold.append(start ..< start + wholeRange.length)
+            expectedParen = num + 1
+        }
+        plan.breaks = Array(Set(plan.breaks)).sorted()
+        plan.bold.sort { $0.lowerBound < $1.lowerBound }
+        return plan
+    }
+
+    /// Formatting plan from the entry's own markup — the
+    /// ground truth the Dec 23, 2026 census measured:
+    /// OSIS `<div type="x-p">` paragraph milestones,
+    /// `<title>` headings, `<hi type="super/bold/italic/
+    /// small-caps">`, ThML `<br/>` line breaks. The raw
+    /// markup is re-rendered to plain text exactly as
+    /// `OsisPlain.plainText` renders it (notes and
+    /// preverse section/speaker titles removed,
+    /// whitespace collapsed); the plan's offsets index
+    /// that text. Returns nil when the markup carries no
+    /// structure or the re-rendered text differs from
+    /// `plain` — the caller then falls back to the
+    /// pattern plan, so offsets can never drift from
+    /// the text the panel shows.
+    public static func markupPlan(raw: String, plain: String)
+        -> Plan?
+    {
+        let source = OsisPlain.removeNotes(
+            OsisPlain.removingSpeakerLabels(
+                OsisPlain.removingSectionTitles(raw)))
+        var plan = Plan()
+        var out: [Character] = []
+        out.reserveCapacity(plain.count)
+        var pendingSpace = false
+        var pendingBreak = false
+        var pendingLineBreak = false
+        var sawStructure = false
+        // Open style elements: (kind, start offset). The
+        // start resolves when the first styled character
+        // lands, so a collapsed leading space stays out.
+        var openStyles: [(kind: String, start: Int?)] = []
+
+        func appendChar(_ c: Character) {
+            if c.isWhitespace || c == "\u{00A0}" {
+                pendingSpace = true
+                return
+            }
+            // Mirror OsisPlain.sanitized: no space before
+            // closing punctuation , . ) ] — but a space
+            // before ; : ! ? in the module stays.
+            if pendingSpace, let last = out.last,
+               last != " ",
+               !",.)]".contains(c) {
+                out.append(" ")
+            }
+            pendingSpace = false
+            if pendingBreak || pendingLineBreak {
+                if !out.isEmpty {
+                    if pendingBreak {
+                        plan.breaks.append(out.count)
+                    } else {
+                        plan.lineBreaks.append(out.count)
+                    }
+                }
+                pendingBreak = false
+                pendingLineBreak = false
+            }
+            for idx in openStyles.indices
+            where openStyles[idx].start == nil {
+                openStyles[idx].start = out.count
+            }
+            out.append(c)
+        }
+        func appendText(_ s: Substring) {
+            var i = s.startIndex
+            while i < s.endIndex {
+                if s[i] == "&",
+                   let (decoded, next) = decodeEntity(
+                       at: i, in: s) {
+                    appendChar(decoded)
+                    i = next
+                } else {
+                    appendChar(s[i])
+                    i = s.index(after: i)
+                }
+            }
+        }
+        func closeStyle(
+            _ kind: String,
+            _ openStyles: inout [(kind: String, start: Int?)]
+        ) {
+            guard let idx = openStyles.lastIndex(
+                where: { $0.kind == kind }) else { return }
+            let opened = openStyles.remove(at: idx)
+            guard let start = opened.start,
+                  start < out.count else { return }
+            let range = start ..< out.count
+            switch kind {
+            case "bold", "hiBold": plan.bold.append(range)
+            case "italic", "hiItalic":
+                plan.italicRanges.append(range)
+            case "super", "hiSuper":
+                plan.superscript.append(range)
+            case "smallCaps": plan.smallCaps.append(range)
+            default: break
+            }
+        }
+
+        var i = source.startIndex
+        let end = source.endIndex
+        while i < end {
+            if source[i] == "<",
+               source[i...].firstIndex(of: ">") == nil {
+                // A stray "<" with no closing ">": the
+                // rest is text, not a tag.
+                appendText(source[i...])
+                break
+            }
+            if source[i] == "<",
+               let close = source[i...].firstIndex(of: ">") {
+                let tag = source[source.index(after: i) ..< close]
+                handleTag(
+                    tag,
+                    pendingSpace: &pendingSpace,
+                    pendingBreak: &pendingBreak,
+                    pendingLineBreak: &pendingLineBreak,
+                    sawStructure: &sawStructure,
+                    openStyles: &openStyles,
+                    closeStyle: closeStyle)
+                i = source.index(after: close)
+            } else {
+                let next = source[i...].firstIndex(of: "<") ?? end
+                appendText(source[i ..< next])
+                i = next
+            }
+        }
+        guard sawStructure, String(out) == plain else {
+            return nil
+        }
+        plan.breaks = Array(Set(plan.breaks))
+            .filter { $0 > 0 && $0 < out.count }.sorted()
+        let breakSet = Set(plan.breaks)
+        plan.lineBreaks = Array(Set(plan.lineBreaks))
+            .filter {
+                $0 > 0 && $0 < out.count
+                    && !breakSet.contains($0)
+            }
+            .sorted()
+        plan.bold.sort { $0.lowerBound < $1.lowerBound }
+        plan.italicRanges.sort {
+            $0.lowerBound < $1.lowerBound
+        }
+        plan.superscript.sort {
+            $0.lowerBound < $1.lowerBound
+        }
+        plan.smallCaps.sort { $0.lowerBound < $1.lowerBound }
+        return plan.isEmpty ? nil : plan
+    }
+
+    /// One markup tag's effect on the plan being built.
+    private static func handleTag(
+        _ tag: Substring,
+        pendingSpace: inout Bool,
+        pendingBreak: inout Bool,
+        pendingLineBreak: inout Bool,
+        sawStructure: inout Bool,
+        openStyles: inout [(kind: String, start: Int?)],
+        closeStyle: (String,
+                     inout [(kind: String, start: Int?)]) -> Void
+    ) {
+        var body = tag
+        let closing = body.hasPrefix("/")
+        if closing { body = body.dropFirst() }
+        let selfClosing = body.hasSuffix("/")
+        if selfClosing { body = body.dropLast() }
+        let name = body.prefix {
+            !$0.isWhitespace
+        }.lowercased()
+        let attrs = body.lowercased()
+        func attr(_ key: String) -> String? {
+            guard let r = attrs.range(of: key + "=\"")
+            else { return nil }
+            let rest = attrs[r.upperBound...]
+            guard let q = rest.firstIndex(of: "\"")
+            else { return nil }
+            return String(rest[..<q])
+        }
+        switch name {
+        case "div":
+            // Paragraph milestones: <div type="x-p" sID=…/>
+            // opens a paragraph; the matching eID closes
+            // the previous one. Either marks a break —
+            // duplicates dedupe in the plan.
+            if attr("type") == "x-p" {
+                pendingBreak = true
+                sawStructure = true
+            }
+        case "title":
+            // A heading on its own line, bold.
+            sawStructure = true
+            if closing {
+                closeStyle("bold", &openStyles)
+                pendingBreak = true
+            } else if !selfClosing {
+                pendingBreak = true
+                openStyles.append((kind: "bold", start: nil))
+            }
+        case "hi":
+            sawStructure = true
+            if closing {
+                // A closing </hi> carries no type: it ends
+                // the most recent hi style.
+                if let last = openStyles.last(where: {
+                    $0.kind.hasPrefix("hi")
+                        || $0.kind == "smallCaps"
+                }) {
+                    closeStyle(last.kind, &openStyles)
+                }
+                return
+            }
+            guard let type = attr("type") else { return }
+            let kind: String
+            switch type {
+            case "bold": kind = "hiBold"
+            case "italic": kind = "hiItalic"
+            case "super": kind = "hiSuper"
+            case "small-caps": kind = "smallCaps"
+            default: return
+            }
+            if !selfClosing {
+                openStyles.append((kind: kind, start: nil))
+            }
+        case "b", "strong":
+            sawStructure = true
+            if closing {
+                closeStyle("bold", &openStyles)
+            } else if !selfClosing {
+                openStyles.append((kind: "bold", start: nil))
+            }
+        case "i", "em":
+            sawStructure = true
+            if closing {
+                closeStyle("italic", &openStyles)
+            } else if !selfClosing {
+                openStyles.append((kind: "italic", start: nil))
+            }
+        case "sup":
+            sawStructure = true
+            if closing {
+                closeStyle("super", &openStyles)
+            } else if !selfClosing {
+                openStyles.append((kind: "super", start: nil))
+            }
+        case "br", "lb":
+            // ThML line break (TSK) / OSIS line break.
+            // Plain text carries a space here (OsisPlain),
+            // so the words never glue ("father.The").
+            pendingSpace = true
+            pendingLineBreak = true
+            sawStructure = true
+        case "p":
+            pendingBreak = true
+            sawStructure = true
+        case "row", "l":
+            // Table rows (MHCC outlines) and poetry lines
+            // each take their own line.
+            if closing {
+                pendingLineBreak = true
+                sawStructure = true
+            }
+        case "cell":
+            break
+        case "lg":
+            pendingBreak = true
+            sawStructure = true
+        default:
+            break
+        }
+    }
+
+    /// Decodes one entity starting at `i` (which points
+    /// at '&'), mirroring `OsisPlain`'s set.
+    private static func decodeEntity(
+        at i: Substring.Index, in s: Substring
+    ) -> (Character, Substring.Index)? {
+        guard let semi = s[i...].firstIndex(of: ";"),
+              s.distance(from: i, to: semi) <= 10
+        else { return nil }
+        let entity = s[s.index(after: i) ..< semi]
+        let decoded: Character?
+        switch entity.lowercased() {
+        case "lt": decoded = "<"
+        case "gt": decoded = ">"
+        case "amp": decoded = "&"
+        case "quot": decoded = "\""
+        case "apos": decoded = "'"
+        case "nbsp": decoded = " "
+        default:
+            if entity.hasPrefix("#x")
+                || entity.hasPrefix("#X") {
+                guard let v = UInt32(
+                        entity.dropFirst(2), radix: 16),
+                      let scalar = UnicodeScalar(v)
+                else { return nil }
+                decoded = Character(scalar)
+            } else if entity.hasPrefix("#") {
+                guard let v = UInt32(entity.dropFirst()),
+                      let scalar = UnicodeScalar(v)
+                else { return nil }
+                decoded = Character(scalar)
+            } else {
+                return nil
+            }
+        }
+        return (decoded!, s.index(after: semi))
+    }
+}
