@@ -755,7 +755,7 @@ public enum CommentaryFormatting {
         }
         // Sequential numbered points: 1. 2. 3. …
         var expected = 1
-        for m in regex(#"(?:^|\s)(\d{1,2})\.\s+(?=[A-Z\u{201C}"])"#) {
+        for m in regex(#"(?:^|\s)(\d{1,2})\.\s+(?=[A-Z\u201C"])"#) {
             let numRange = m.range(at: 1)
             guard let r = Range(numRange, in: text),
                   Int(text[r]) == expected else { continue }
