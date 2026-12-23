@@ -2550,3 +2550,34 @@ final class WhitespaceSanitizationTests: XCTestCase {
         XCTAssertTrue(PrivateBibleStore.loadAll(in: dir).isEmpty)
     }
 }
+
+// MARK: - LRUCache (review P2/P3)
+
+final class LRUCacheTests: XCTestCase {
+    func testEvictsLeastRecentlyUsedOnly() {
+        var cache = LRUCache<String, Int>(capacity: 3)
+        cache.set(1, forKey: "a")
+        cache.set(2, forKey: "b")
+        cache.set(3, forKey: "c")
+        XCTAssertEqual(cache.value(forKey: "a"), 1) // a now newest
+        cache.set(4, forKey: "d") // evicts b, not everything
+        XCTAssertEqual(cache.count, 3)
+        XCTAssertNil(cache.value(forKey: "b"))
+        XCTAssertEqual(cache.value(forKey: "a"), 1)
+        XCTAssertEqual(cache.value(forKey: "c"), 3)
+        XCTAssertEqual(cache.value(forKey: "d"), 4)
+    }
+
+    func testUpdateRefreshesRecencyAndRemoveWorks() {
+        var cache = LRUCache<String, Int>(capacity: 2)
+        cache.set(1, forKey: "a")
+        cache.set(2, forKey: "b")
+        cache.set(10, forKey: "a")
+        cache.set(3, forKey: "c") // evicts b
+        XCTAssertNil(cache.value(forKey: "b"))
+        XCTAssertEqual(cache.value(forKey: "a"), 10)
+        cache.removeValue(forKey: "a")
+        XCTAssertNil(cache.value(forKey: "a"))
+        XCTAssertEqual(cache.count, 1)
+    }
+}

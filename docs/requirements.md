@@ -26,8 +26,7 @@ outside SwiftUI).
 - Pure-Swift clean-room SWORD zText reader (SwordReader package, zero
   dependencies).
 - Personal data stored locally (UserDefaults + Application Support) by default.
-  Opt-in Google Drive backup (private `appDataFolder`, manual OAuth PKCE, no
-  SDK) only with consent + Google sign-in.
+  Manual export/import for backup.
 - Distribution: unsigned `.ipa` via GitHub Actions; user installs via Xcode from
   source (⌘R) on their own iPhone. App Store later (deferred).
 
@@ -788,12 +787,10 @@ Multiple (KJV Gen 1:1-2):
   missing timestamps decode as absent and never wipe existing ones,
   and times for notes that don't exist are dropped on apply. Older
   app versions ignore the new fields.
-- **REQ-BK-5:** The Google Drive backup and iCloud blocks are
-  hidden in Settings for now; within the Backup section only
-  the manual backup (export/import) shows. The features and
-  their code stay in place (payload, sync, and restore paths
-  unchanged); only the settings UI is not shown. Re-enable by
-  flipping the blocks' visibility flags in Settings.
+- **REQ-BK-5:** Within the Backup section only the manual
+  backup (export/import) shows. The Google Drive backup code
+  was removed (Dec 22, 2026 review D4; recoverable from git
+  history); the iCloud code stays in place, dormant.
 - **REQ-BK-6:** Payload v10 adds the note-sources store
   (REQ-NT-19). Payload v9 and older still load; a payload without
   sources leaves existing sources alone, and the REQ-NT-19
@@ -812,7 +809,7 @@ Multiple (KJV Gen 1:1-2):
 
 ## 13. iCloud sync
 
-- **REQ-IC-1:** iCloud sync is offered BEFORE Google Drive (preferred method).
+- **REQ-IC-1:** iCloud sync is the preferred sync method.
   Toggle in Settings > Backup. Requires iCloud account sign-in.
 - **REQ-IC-2:** When enabled, all data syncs to the `god-s-word/` folder in
   iCloud Drive.

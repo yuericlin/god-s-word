@@ -4,14 +4,12 @@ import SwiftUI
 @main
 struct GodsWordApp: App {
     @StateObject private var personalData = PersonalData()
-    @StateObject private var driveBackup = GoogleDriveBackup()
     private let moduleStore = ModuleStore()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(personalData)
-                .environmentObject(driveBackup)
                 .environment(\.moduleStore, moduleStore)
         }
     }

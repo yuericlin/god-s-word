@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """Generate GodsWord.xcodeproj/project.pbxproj with consistent UUIDs."""
-import uuid, os
+import sys, uuid, os
+from pathlib import Path
 
-OUT = "/home/hatch/workspace/god-s-word/GodsWord.xcodeproj/project.pbxproj"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = str(ROOT / "GodsWord.xcodeproj" / "project.pbxproj")
+# --check: drift check for CI — regenerate in memory and fail
+# if the committed project differs (review C1). The workflow
+# step itself is Eric's to add; this makes it one line:
+#   python3 tools/gen_pbxproj.py --check
+CHECK = "--check" in sys.argv
 
 def uid(name):
     # Deterministic so regenerating the project keeps every ID (and the
@@ -21,7 +28,6 @@ sources = [
     "GodsWord/GodsWordApp.swift",
     "GodsWord/Services/ModuleStore.swift",
     "GodsWord/Services/PersonalData.swift",
-    "GodsWord/Services/GoogleDriveBackup.swift",
     "GodsWord/Services/ModuleLoader.swift",
     "GodsWord/Services/ReadingHistory.swift",
     "GodsWord/Services/Bookmark.swift",
@@ -55,7 +61,6 @@ resources = [
 ]
 other_files = [
     "GodsWord/Info.plist",
-    "GodsWord/GoogleOAuth.plist.template",
     "GodsWord/GodsWord-Bridging-Header.h",
 ]
 
@@ -115,7 +120,6 @@ for s in sources:
               else "sourcecode.swift"))
 A(fileref("GodsWord/Assets.xcassets", "folder.assetcatalog", "Assets.xcassets"))
 A(fileref("GodsWord/Info.plist", "text.plist.xml", "Info.plist"))
-A(fileref("GodsWord/GoogleOAuth.plist.template", "text.plist.xml", "GoogleOAuth.plist.template"))
 A(fileref("GodsWord/GodsWord-Bridging-Header.h", "sourcecode.c.h", "GodsWord-Bridging-Header.h"))
 A(f'\t\t{I("fileref:app")} /* God\'s Word.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "God\'s Word.app"; sourceTree = BUILT_PRODUCTS_DIR; }};')
 A('/* End PBXFileReference section */')
@@ -153,7 +157,6 @@ A(f'\t\t\t\t{I("group:Views")} /* Views */,')
 A(f'\t\t\t\t{I("group:Vendor")} /* Vendor */,')
 A(f'\t\t\t\t{I("fileref:GodsWord/Assets.xcassets")} /* Assets.xcassets */,')
 A(f'\t\t\t\t{I("fileref:GodsWord/Info.plist")} /* Info.plist */,')
-A(f'\t\t\t\t{I("fileref:GodsWord/GoogleOAuth.plist.template")} /* GoogleOAuth.plist.template */,')
 A(f'\t\t\t\t{I("fileref:GodsWord/GodsWord-Bridging-Header.h")} /* GodsWord-Bridging-Header.h */,')
 A('\t\t\t);')
 A('\t\t\tpath = GodsWord;')
@@ -298,8 +301,8 @@ common_target = {
     "DEVELOPMENT_TEAM": '""',
     "INFOPLIST_FILE": "GodsWord/Info.plist",
     "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
-    "MARKETING_VERSION": "1.2.54",
-    "CURRENT_PROJECT_VERSION": "60",
+    "MARKETING_VERSION": "1.2.55",
+    "CURRENT_PROJECT_VERSION": "61",
     "SWIFT_OBJC_BRIDGING_HEADER": "GodsWord/GodsWord-Bridging-Header.h",
     "PRODUCT_BUNDLE_IDENTIFIER": "com.lys.godsword",
     "PRODUCT_NAME": '"$(TARGET_NAME)"',
@@ -372,9 +375,38 @@ A('\t};')
 A(f'\trootObject = {I("PBXProject")} /* Project object */;')
 A('}')
 
+generated = "\n".join(L) + "\n"
+if CHECK:
+    # Xcode normalizes the committed project (ordering,
+    # quoting, objectVersion), so byte equality would always
+    # fail. Check the drift that matters: every source the
+    # generator lists is in the project, no removed file
+    # lingers, and the version matches.
+    current = open(OUT).read() if os.path.exists(OUT) else ""
+    problems = []
+    for f in sources + resources + other_files:
+        if os.path.basename(f) not in current:
+            problems.append(f"missing from project: {f}")
+    for gone in ("GoogleDriveBackup.swift",
+                 "GoogleOAuth.plist.template"):
+        if gone in current:
+            problems.append(f"removed file still in project: {gone}")
+    version = common_target["MARKETING_VERSION"]
+    if f"MARKETING_VERSION = {version};" not in current:
+        problems.append(f"MARKETING_VERSION != {version}")
+    build = common_target["CURRENT_PROJECT_VERSION"]
+    if f"CURRENT_PROJECT_VERSION = {build};" not in current:
+        problems.append(f"CURRENT_PROJECT_VERSION != {build}")
+    if problems:
+        print("project.pbxproj drift:")
+        for problem in problems:
+            print(" ", problem)
+        sys.exit(1)
+    print("project.pbxproj up to date")
+    sys.exit(0)
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 with open(OUT, "w") as f:
-    f.write("\n".join(L) + "\n")
+    f.write(generated)
 print("wrote", OUT)
 
 # sanity: every referenced id is defined
@@ -387,9 +419,12 @@ missing = used - defined
 print("defined:", len(defined), "missing refs:", len(missing), missing if missing else "")
 
 # keep the shared scheme pointing at the (deterministic) target id
-scheme_path = "/home/hatch/workspace/god-s-word/GodsWord.xcodeproj/xcshareddata/xcschemes/GodsWord.xcscheme"
-scheme = open(scheme_path).read()
-new_target = I("PBXNativeTarget")
-scheme2 = re.sub(r'BlueprintIdentifier\s*=\s*"[0-9A-F]{24}"', f'BlueprintIdentifier = "{new_target}"', scheme)
-open(scheme_path, "w").write(scheme2)
-print("scheme BlueprintIdentifier ->", new_target)
+scheme_path = str(ROOT / "GodsWord.xcodeproj" / "xcshareddata"
+                  / "xcschemes" / "GodsWord.xcscheme")
+if os.path.exists(scheme_path):
+    scheme = open(scheme_path).read()
+    new_target = I("PBXNativeTarget")
+    scheme2 = re.sub(r'BlueprintIdentifier\s*=\s*"[0-9A-F]{24}"',
+                     f'BlueprintIdentifier = "{new_target}"', scheme)
+    open(scheme_path, "w").write(scheme2)
+    print("scheme BlueprintIdentifier ->", new_target)

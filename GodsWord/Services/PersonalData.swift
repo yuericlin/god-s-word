@@ -2,8 +2,7 @@
 // All personal data lives in iPhone local storage by default:
 // - Settings and reading positions: UserDefaults (suite-local)
 // - Downloaded modules: Application Support/Modules (see ModuleStore)
-// The BackupPayload below is what gets synced to Google Drive
-// when the user consents and signs in.
+// The BackupPayload below is what manual export/import carries.
 
 import Foundation
 import SwordReader
@@ -34,7 +33,7 @@ public struct NoteTimes: Codable, Sendable {
     }
 }
 
-/// Everything synced to Google Drive. Module *contents* are not included;
+/// Everything in a backup payload. Module *contents* are not included;
 /// the backup records which module IDs were installed so they can be
 /// re-downloaded from the repository on restore.
 /// One language's read-aloud voice style (REQ-RA-7/RA-8):
@@ -231,6 +230,16 @@ public struct BackupPayload: Codable, Sendable {
 @MainActor
 public final class PersonalData: ObservableObject {
     private let defaults: UserDefaults
+
+    /// Encode and store, or store nothing: `defaults.set(nil)`
+    /// removes the key, so a failed encode must never reach
+    /// UserDefaults or it deletes the saved data (review P5).
+    private static func persist<T: Encodable>(
+        _ value: T, forKey key: String, defaults: UserDefaults
+    ) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        defaults.set(data, forKey: key)
+    }
     private let positionsKey = "gw.readingPositions.v1"
     private let fontSizeKey = "gw.fontSize.v1"
     private let verseByVerseKey = "gw.verseByVerse.v1"
@@ -295,7 +304,7 @@ public final class PersonalData: ObservableObject {
         } else {
             // Fresh install: start with zero bookmarks.
             marks = []
-            defaults.set(try? JSONEncoder().encode(marks), forKey: "gw.bookmarks.v1")
+            Self.persist(marks, forKey: "gw.bookmarks.v1", defaults: defaults)
         }
         self.bookmarks = marks
         if let data = defaults.data(forKey: highlightsKey),
@@ -341,15 +350,11 @@ public final class PersonalData: ObservableObject {
         defaults.set(verseNoteOrder, forKey: verseNoteOrderKey)
         defaults.set(bookNotes, forKey: bookNotesKey)
         defaults.set(chapterNotes, forKey: chapterNotesKey)
-        defaults.set(try? JSONEncoder().encode(verseNoteTimes),
-                     forKey: verseNoteTimesKey)
-        defaults.set(try? JSONEncoder().encode(bookNoteTimes),
-                     forKey: bookNoteTimesKey)
-        defaults.set(try? JSONEncoder().encode(chapterNoteTimes),
-                     forKey: chapterNoteTimesKey)
+        Self.persist(verseNoteTimes, forKey: verseNoteTimesKey, defaults: defaults)
+        Self.persist(bookNoteTimes, forKey: bookNoteTimesKey, defaults: defaults)
+        Self.persist(chapterNoteTimes, forKey: chapterNoteTimesKey, defaults: defaults)
         defaults.set(noteSources, forKey: noteSourcesKey)
-        defaults.set(try? JSONEncoder().encode(verseNoteScopes),
-                     forKey: verseNoteScopesKey)
+        Self.persist(verseNoteScopes, forKey: verseNoteScopesKey, defaults: defaults)
     }
 
     @Published public var fontSize: Double {
@@ -387,8 +392,7 @@ public final class PersonalData: ObservableObject {
     /// entry reads with VoiceStyle.defaults.
     @Published public var voiceStyles: [String: VoiceStyle] {
         didSet {
-            defaults.set(try? JSONEncoder().encode(voiceStyles),
-                         forKey: voiceStylesKey)
+            Self.persist(voiceStyles, forKey: voiceStylesKey, defaults: defaults)
         }
     }
 
@@ -412,7 +416,7 @@ public final class PersonalData: ObservableObject {
     /// Full reading history, most recent first. Persisted in UserDefaults.
     @Published public var historyLog: [HistoryEntry] {
         didSet {
-            defaults.set(try? JSONEncoder().encode(historyLog), forKey: historyLogKey)
+            Self.persist(historyLog, forKey: historyLogKey, defaults: defaults)
             syncHistoryToiCloud()
         }
     }
@@ -420,7 +424,7 @@ public final class PersonalData: ObservableObject {
     /// Named ribbon bookmarks. Persisted in UserDefaults.
     @Published public var bookmarks: [Bookmark] {
         didSet {
-            defaults.set(try? JSONEncoder().encode(bookmarks), forKey: bookmarksKey)
+            Self.persist(bookmarks, forKey: bookmarksKey, defaults: defaults)
             syncBookmarksToiCloud()
         }
     }
@@ -430,7 +434,7 @@ public final class PersonalData: ObservableObject {
     /// made in and when. Persisted in UserDefaults.
     @Published public var highlights: [Highlight] {
         didSet {
-            defaults.set(try? JSONEncoder().encode(highlights), forKey: highlightsKey)
+            Self.persist(highlights, forKey: highlightsKey, defaults: defaults)
             syncHighlightsToiCloud()
         }
     }
@@ -587,7 +591,7 @@ public final class PersonalData: ObservableObject {
     /// Persisted in UserDefaults.
     @Published public var verseNoteTimes: [String: NoteTimes] {
         didSet {
-            defaults.set(try? JSONEncoder().encode(verseNoteTimes), forKey: verseNoteTimesKey)
+            Self.persist(verseNoteTimes, forKey: verseNoteTimesKey, defaults: defaults)
             syncVerseNoteTimesToiCloud()
         }
     }
@@ -595,7 +599,7 @@ public final class PersonalData: ObservableObject {
     /// Creation / last-edit times for book notes (REQ-NT-17).
     @Published public var bookNoteTimes: [String: NoteTimes] {
         didSet {
-            defaults.set(try? JSONEncoder().encode(bookNoteTimes), forKey: bookNoteTimesKey)
+            Self.persist(bookNoteTimes, forKey: bookNoteTimesKey, defaults: defaults)
             syncBookNoteTimesToiCloud()
         }
     }
@@ -603,7 +607,7 @@ public final class PersonalData: ObservableObject {
     /// Creation / last-edit times for chapter notes (REQ-NT-17).
     @Published public var chapterNoteTimes: [String: NoteTimes] {
         didSet {
-            defaults.set(try? JSONEncoder().encode(chapterNoteTimes), forKey: chapterNoteTimesKey)
+            Self.persist(chapterNoteTimes, forKey: chapterNoteTimesKey, defaults: defaults)
             syncChapterNoteTimesToiCloud()
         }
     }
@@ -626,8 +630,7 @@ public final class PersonalData: ObservableObject {
     /// its anchor verse alone. Persisted in UserDefaults as JSON.
     @Published public var verseNoteScopes: [String: [Int]] {
         didSet {
-            defaults.set(try? JSONEncoder().encode(verseNoteScopes),
-                         forKey: verseNoteScopesKey)
+            Self.persist(verseNoteScopes, forKey: verseNoteScopesKey, defaults: defaults)
             syncVerseNoteScopesToiCloud()
         }
     }
@@ -1094,7 +1097,7 @@ public final class PersonalData: ObservableObject {
             return decoded
         }
         set {
-            defaults.set(try? JSONEncoder().encode(newValue), forKey: positionsKey)
+            Self.persist(newValue, forKey: positionsKey, defaults: defaults)
         }
     }
 

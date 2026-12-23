@@ -33,7 +33,6 @@
 		A77A94ACCCCD58A6970DD0F7 /* BibleSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1441CF11CF38547A96EF4F67 /* BibleSearchView.swift */; };
 		B5885B9514535046A179D385 /* ReadingHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A71694789E3590C9CCAB87F /* ReadingHistory.swift */; };
 		CD01E3A9A6A2507480CA9062 /* SearchIndexService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C061597B56AB5A47832B7CC4 /* SearchIndexService.swift */; };
-		D87F6BE35A8A5DC6A64704EF /* GoogleDriveBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2FECB0673E5CFF9BB8B78A /* GoogleDriveBackup.swift */; };
 		DA194D2A04DE5E28968665C3 /* iCloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E5E7E39E0D851BE9152E55D /* iCloudSync.swift */; };
 		DB0DB1C9B53F5D6689584DB6 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F6FBA764F3551EAD6F022C /* ReaderView.swift */; };
 		E3D05EA062985F63A7ED1E86 /* SpeechService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72FDEBCCA81D533C81E7B330 /* SpeechService.swift */; };
@@ -65,11 +64,9 @@
 		7F476AB55FEF5384B2579B4E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8C96726E368C5AB09F7A0D75 /* ModuleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleStore.swift; sourceTree = "<group>"; };
 		921F397B4AB15F01B8F5CEF9 /* EdgeNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeNavigation.swift; sourceTree = "<group>"; };
-		93F598839F2B52DB9174BE90 /* GoogleOAuth.plist.template */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = GoogleOAuth.plist.template; sourceTree = "<group>"; };
 		9598E044090F5CFABC15E5C3 /* ReadingSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingSettingsView.swift; sourceTree = "<group>"; };
 		9F3FFCC06FBA53B2B3F2B2C5 /* AssignBookmarkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignBookmarkView.swift; sourceTree = "<group>"; };
 		A675DF1F5B2657FD82566C3D /* SourcesSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcesSettingsView.swift; sourceTree = "<group>"; };
-		AA2FECB0673E5CFF9BB8B78A /* GoogleDriveBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDriveBackup.swift; sourceTree = "<group>"; };
 		B51AED15DE0158D2A28E85FB /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		C061597B56AB5A47832B7CC4 /* SearchIndexService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchIndexService.swift; sourceTree = "<group>"; };
 		C86768E8B6D0513890C45A41 /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
@@ -145,7 +142,6 @@
 			children = (
 				8C96726E368C5AB09F7A0D75 /* ModuleStore.swift */,
 				0C700113111654EC98DB2193 /* PersonalData.swift */,
-				AA2FECB0673E5CFF9BB8B78A /* GoogleDriveBackup.swift */,
 				3FD598E4FECB57C997D143F6 /* ModuleLoader.swift */,
 				3A71694789E3590C9CCAB87F /* ReadingHistory.swift */,
 				0C66BFB778405C05A35B83D7 /* Bookmark.swift */,
@@ -169,7 +165,6 @@
 				38FDE18F98FA5C52BF435EEE /* Vendor */,
 				7F476AB55FEF5384B2579B4E /* Assets.xcassets */,
 				E6377AC33558587A9F8AAC89 /* Info.plist */,
-				93F598839F2B52DB9174BE90 /* GoogleOAuth.plist.template */,
 				55E36E1502225E829902C794 /* GodsWord-Bridging-Header.h */,
 			);
 			path = GodsWord;
@@ -246,7 +241,6 @@
 				5D522E73148F5A0D98F5F4F9 /* GodsWordApp.swift in Sources */,
 				31C3095FC2B95C2AB1AD717F /* ModuleStore.swift in Sources */,
 				15185DA5452F532B8F68041E /* PersonalData.swift in Sources */,
-				D87F6BE35A8A5DC6A64704EF /* GoogleDriveBackup.swift in Sources */,
 				FF2FDC1A0A425499B1C81F3B /* ModuleLoader.swift in Sources */,
 				B5885B9514535046A179D385 /* ReadingHistory.swift in Sources */,
 				0027A6339D685FE6852157B4 /* Bookmark.swift in Sources */,
@@ -285,11 +279,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 60;
+				CURRENT_PROJECT_VERSION = 61;
 				DEVELOPMENT_TEAM = 3SQVL8QL77;
 				INFOPLIST_FILE = GodsWord/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.54;
+				MARKETING_VERSION = 1.2.55;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lys.godsword;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -304,11 +298,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 60;
+				CURRENT_PROJECT_VERSION = 61;
 				DEVELOPMENT_TEAM = 3SQVL8QL77;
 				INFOPLIST_FILE = GodsWord/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.54;
+				MARKETING_VERSION = 1.2.55;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lys.godsword;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
