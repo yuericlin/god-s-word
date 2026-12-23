@@ -3,6 +3,73 @@
 import SwiftUI
 import SwordReader
 
+/// Shared download/install state for the three repository
+/// browsers (Bible, commentary, dictionary), which each
+/// carried their own copy of this sequence (review D7).
+@MainActor
+final class ModuleInstaller: ObservableObject {
+    @Published private(set) var downloading: Set<String> = []
+    @Published private(set) var progress: [String: Double] = [:]
+    @Published private(set) var installedIDs: Set<String> = []
+    private var tasks: [String: Task<Void, Never>] = [:]
+
+    func refreshInstalled(from store: ModuleStore) {
+        installedIDs = Set(store.installedModules().map { $0.id })
+    }
+
+    func cancel(_ id: String) { tasks[id]?.cancel() }
+
+    func start(_ mod: ModuleInfo, repository: SwordRepository,
+               sourceID: String, store: ModuleStore,
+               onError: @escaping (String) -> Void) {
+        tasks[mod.id] = Task {
+            await download(mod, repository: repository,
+                           sourceID: sourceID, store: store,
+                           onError: onError)
+        }
+    }
+
+    private func download(_ mod: ModuleInfo,
+                          repository: SwordRepository,
+                          sourceID: String, store: ModuleStore,
+                          onError: (String) -> Void) async {
+        let id = mod.id
+        downloading.insert(id)
+        defer {
+            downloading.remove(id)
+            progress[id] = nil
+            tasks[id] = nil
+        }
+        do {
+            let data = try await PackageDownloader.fetch(
+                from: repository.packageURL(for: id)
+            ) { fraction in
+                self.progress[id] = fraction
+            }
+            // Install off the main thread: unpacking a package
+            // must never freeze the page.
+            let installed = try await Task.detached(
+                priority: .userInitiated
+            ) {
+                try store.install(packageData: data, moduleID: id)
+            }.value
+            SearchIndexService.shared.invalidateIndexCache(
+                for: .sword(installed))
+            // Tag the module with the source it was downloaded
+            // from so it appears under that source.
+            BibleSourceStore.shared.setSourceID(sourceID,
+                                                forModule: mod.id)
+            installedIDs.insert(mod.id)
+        } catch is CancellationError {
+            // Cancelled by the user — not an error.
+        } catch let error as URLError where error.code == .cancelled {
+            // Cancelled by the user — not an error.
+        } catch {
+            onError("Download failed: \(error.localizedDescription)")
+        }
+    }
+}
+
 struct RepositoryView: View {
     /// First run (REQ-LG-1): Done stays disabled until at
     /// least one Bible version is installed, so the user
@@ -16,10 +83,7 @@ struct RepositoryView: View {
     @State private var query = ""
     @State private var loading = true
     @State private var errorMessage: String?
-    @State private var downloading: Set<String> = []
-    @State private var progress: [String: Double] = [:]
-    @State private var tasks: [String: Task<Void, Never>] = [:]
-    @State private var installedIDs: Set<String> = []
+    @StateObject private var installer = ModuleInstaller()
     @State private var selectedSourceID: String
 
     init(requireInstalledVersion: Bool = false) {
@@ -124,7 +188,7 @@ struct RepositoryView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .disabled(requireInstalledVersion && installedIDs.isEmpty)
+                        .disabled(requireInstalledVersion && installer.installedIDs.isEmpty)
                 }
             }
         }
@@ -134,16 +198,16 @@ struct RepositoryView: View {
             BibleSourceStore.shared.defaultSourceID = selectedSourceID
             Task { await load() }
         }
-        .onAppear { installedIDs = Set(store.installedModules().map { $0.id }) }
+        .onAppear { installer.refreshInstalled(from: store) }
     }
 
     @ViewBuilder
     private func statusView(for mod: ModuleInfo) -> some View {
-        if installedIDs.contains(mod.id) {
+        if installer.installedIDs.contains(mod.id) {
             Text("Installed").font(.caption).foregroundStyle(.secondary)
-        } else if downloading.contains(mod.id) {
+        } else if installer.downloading.contains(mod.id) {
             HStack(spacing: 6) {
-                if let fraction = progress[mod.id] {
+                if let fraction = installer.progress[mod.id] {
                     ProgressView(value: fraction).frame(width: 60)
                     Text("\(Int(fraction * 100))%")
                         .font(.caption).foregroundStyle(.secondary)
@@ -152,7 +216,7 @@ struct RepositoryView: View {
                     ProgressView().controlSize(.small)
                 }
                 Button {
-                    tasks[mod.id]?.cancel()
+                    installer.cancel(mod.id)
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
@@ -160,7 +224,11 @@ struct RepositoryView: View {
                 .accessibilityLabel("Cancel download")
             }
         } else {
-            Button("Get") { tasks[mod.id] = Task { await download(mod) } }
+            Button("Get") {
+                installer.start(mod, repository: repository,
+                                sourceID: selectedSourceID,
+                                store: store) { errorMessage = $0 }
+            }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }
@@ -178,40 +246,6 @@ struct RepositoryView: View {
         loading = false
     }
 
-    private func download(_ mod: ModuleInfo) async {
-        let id = mod.id
-        downloading.insert(id)
-        defer {
-            downloading.remove(id)
-            progress[id] = nil
-            tasks[id] = nil
-        }
-        do {
-            let data = try await PackageDownloader.fetch(
-                from: repository.packageURL(for: id)
-            ) { fraction in
-                progress[id] = fraction
-            }
-            // Install off the main thread: unpacking a package must never
-            // freeze the page.
-            let store = self.store
-            let installed = try await Task.detached(priority: .userInitiated) {
-                try store.install(packageData: data, moduleID: id)
-            }.value
-            SearchIndexService.shared.invalidateIndexCache(
-                for: .sword(installed))
-            // Tag the module with the source it was downloaded from so it
-            // appears under that source in the library.
-            BibleSourceStore.shared.setSourceID(selectedSourceID, forModule: mod.id)
-            installedIDs.insert(mod.id)
-        } catch is CancellationError {
-            // Cancelled by the user — not an error.
-        } catch let error as URLError where error.code == .cancelled {
-            // Cancelled by the user — not an error.
-        } catch {
-            errorMessage = "Download failed: \(error.localizedDescription)"
-        }
-    }
 }
 
 /// The commentary counterpart of RepositoryView (REQ-AP-10): the same
@@ -226,10 +260,7 @@ struct CommentaryRepositoryView: View {
     @State private var query = ""
     @State private var loading = true
     @State private var errorMessage: String?
-    @State private var downloading: Set<String> = []
-    @State private var progress: [String: Double] = [:]
-    @State private var tasks: [String: Task<Void, Never>] = [:]
-    @State private var installedIDs: Set<String> = []
+    @StateObject private var installer = ModuleInstaller()
     @State private var selectedSourceID: String
 
     init() {
@@ -345,16 +376,16 @@ struct CommentaryRepositoryView: View {
             BibleSourceStore.shared.defaultSourceID = selectedSourceID
             Task { await load() }
         }
-        .onAppear { installedIDs = Set(store.installedModules().map { $0.id }) }
+        .onAppear { installer.refreshInstalled(from: store) }
     }
 
     @ViewBuilder
     private func statusView(for mod: ModuleInfo) -> some View {
-        if installedIDs.contains(mod.id) {
+        if installer.installedIDs.contains(mod.id) {
             Text("Installed").font(.caption).foregroundStyle(.secondary)
-        } else if downloading.contains(mod.id) {
+        } else if installer.downloading.contains(mod.id) {
             HStack(spacing: 6) {
-                if let fraction = progress[mod.id] {
+                if let fraction = installer.progress[mod.id] {
                     ProgressView(value: fraction).frame(width: 60)
                     Text("\(Int(fraction * 100))%")
                         .font(.caption).foregroundStyle(.secondary)
@@ -363,7 +394,7 @@ struct CommentaryRepositoryView: View {
                     ProgressView().controlSize(.small)
                 }
                 Button {
-                    tasks[mod.id]?.cancel()
+                    installer.cancel(mod.id)
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
@@ -371,7 +402,11 @@ struct CommentaryRepositoryView: View {
                 .accessibilityLabel("Cancel download")
             }
         } else {
-            Button("Get") { tasks[mod.id] = Task { await download(mod) } }
+            Button("Get") {
+                installer.start(mod, repository: repository,
+                                sourceID: selectedSourceID,
+                                store: store) { errorMessage = $0 }
+            }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }
@@ -389,39 +424,6 @@ struct CommentaryRepositoryView: View {
         loading = false
     }
 
-    private func download(_ mod: ModuleInfo) async {
-        let id = mod.id
-        downloading.insert(id)
-        defer {
-            downloading.remove(id)
-            progress[id] = nil
-            tasks[id] = nil
-        }
-        do {
-            let data = try await PackageDownloader.fetch(
-                from: repository.packageURL(for: id)
-            ) { fraction in
-                progress[id] = fraction
-            }
-            // Install off the main thread: unpacking a package must never
-            // freeze the page.
-            let store = self.store
-            let installed = try await Task.detached(priority: .userInitiated) {
-                try store.install(packageData: data, moduleID: id)
-            }.value
-            SearchIndexService.shared.invalidateIndexCache(
-                for: .sword(installed))
-            // Tag the module with the source it was downloaded from.
-            BibleSourceStore.shared.setSourceID(selectedSourceID, forModule: mod.id)
-            installedIDs.insert(mod.id)
-        } catch is CancellationError {
-            // Cancelled by the user — not an error.
-        } catch let error as URLError where error.code == .cancelled {
-            // Cancelled by the user — not an error.
-        } catch {
-            errorMessage = "Download failed: \(error.localizedDescription)"
-        }
-    }
 }
 
 /// The dictionary counterpart of RepositoryView (REQ-DC-1): the
@@ -437,10 +439,7 @@ struct DictionaryRepositoryView: View {
     @State private var query = ""
     @State private var loading = true
     @State private var errorMessage: String?
-    @State private var downloading: Set<String> = []
-    @State private var progress: [String: Double] = [:]
-    @State private var tasks: [String: Task<Void, Never>] = [:]
-    @State private var installedIDs: Set<String> = []
+    @StateObject private var installer = ModuleInstaller()
     @State private var selectedSourceID: String
 
     init() {
@@ -556,16 +555,16 @@ struct DictionaryRepositoryView: View {
             BibleSourceStore.shared.defaultSourceID = selectedSourceID
             Task { await load() }
         }
-        .onAppear { installedIDs = Set(store.installedModules().map { $0.id }) }
+        .onAppear { installer.refreshInstalled(from: store) }
     }
 
     @ViewBuilder
     private func statusView(for mod: ModuleInfo) -> some View {
-        if installedIDs.contains(mod.id) {
+        if installer.installedIDs.contains(mod.id) {
             Text("Installed").font(.caption).foregroundStyle(.secondary)
-        } else if downloading.contains(mod.id) {
+        } else if installer.downloading.contains(mod.id) {
             HStack(spacing: 6) {
-                if let fraction = progress[mod.id] {
+                if let fraction = installer.progress[mod.id] {
                     ProgressView(value: fraction).frame(width: 60)
                     Text("\(Int(fraction * 100))%")
                         .font(.caption).foregroundStyle(.secondary)
@@ -574,7 +573,7 @@ struct DictionaryRepositoryView: View {
                     ProgressView().controlSize(.small)
                 }
                 Button {
-                    tasks[mod.id]?.cancel()
+                    installer.cancel(mod.id)
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
@@ -582,7 +581,11 @@ struct DictionaryRepositoryView: View {
                 .accessibilityLabel("Cancel download")
             }
         } else {
-            Button("Get") { tasks[mod.id] = Task { await download(mod) } }
+            Button("Get") {
+                installer.start(mod, repository: repository,
+                                sourceID: selectedSourceID,
+                                store: store) { errorMessage = $0 }
+            }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }
@@ -600,39 +603,6 @@ struct DictionaryRepositoryView: View {
         loading = false
     }
 
-    private func download(_ mod: ModuleInfo) async {
-        let id = mod.id
-        downloading.insert(id)
-        defer {
-            downloading.remove(id)
-            progress[id] = nil
-            tasks[id] = nil
-        }
-        do {
-            let data = try await PackageDownloader.fetch(
-                from: repository.packageURL(for: id)
-            ) { fraction in
-                progress[id] = fraction
-            }
-            // Install off the main thread: unpacking a package must never
-            // freeze the page.
-            let store = self.store
-            let installed = try await Task.detached(priority: .userInitiated) {
-                try store.install(packageData: data, moduleID: id)
-            }.value
-            SearchIndexService.shared.invalidateIndexCache(
-                for: .sword(installed))
-            // Tag the module with the source it was downloaded from.
-            BibleSourceStore.shared.setSourceID(selectedSourceID, forModule: mod.id)
-            installedIDs.insert(mod.id)
-        } catch is CancellationError {
-            // Cancelled by the user — not an error.
-        } catch let error as URLError where error.code == .cancelled {
-            // Cancelled by the user — not an error.
-        } catch {
-            errorMessage = "Download failed: \(error.localizedDescription)"
-        }
-    }
 }
 
 /// Shown above a download list (REQ-LG-1), so a short or

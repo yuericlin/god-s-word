@@ -26,8 +26,7 @@ one chapter at a time — nothing else.
 - **Fast and offline** — a pure-Swift SWORD module reader with no third-party
   dependencies. Downloaded Bibles live on your iPhone and read fully offline.
 - **Private by default** — your data (installed Bibles, reading positions, text
-  size) stays in iPhone local storage. Optionally back it up to your own
-  Google Drive — only with your consent, after you sign in.
+  size) stays in iPhone local storage, with manual export/import for backup.
 
 ## Install
 
@@ -56,31 +55,6 @@ Every push to `main` builds an unsigned `.ipa` (see Releases).
 2. Set your development team (Signing & Capabilities) and a unique bundle ID.
 3. Run on your iPhone.
 
-## Google Drive backup setup (optional, one time)
-
-The backup feature needs your own Google OAuth client (Google doesn't allow
-sharing one). Without it, the app works fully — the Backup section in Settings
-just explains the setup.
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com), create a
-   project, and enable the **Google Drive API**.
-2. *APIs & Services → Credentials → Create Credentials → OAuth client ID*,
-   type **iOS**. Use the bundle ID you build with
-   (default `com.lys.godsword`).
-3. Copy the generated **Client ID** (`….apps.googleusercontent.com`).
-4. Copy `GodsWord/GoogleOAuth.plist.template` to `GodsWord/GoogleOAuth.plist`
-   (git-ignored) and paste your client ID as `ClientID`.
-5. In `GodsWord/Info.plist`, add a `CFBundleURLTypes` entry whose
-   `CFBundleURLSchemes` contains
-   `com.googleusercontent.apps.<YOUR_CLIENT_ID>` (the numeric part before
-   `.apps.googleusercontent.com`). It is intentionally absent until now:
-   a placeholder scheme fails App Store upload validation.
-6. Rebuild. Settings → Google Drive backup → Sign in with Google.
-
-The app requests only the `drive.appdata` scope: it can see nothing in your
-Drive except its own private app folder. The refresh token is stored in the
-iOS Keychain. Sign out any time to revoke local access.
-
 ## Architecture
 
 ```
@@ -98,7 +72,7 @@ SwordReader/          Swift package, zero dependencies, tested on Linux + iOS
 GodsWord/             SwiftUI iPhone app (iOS 17+)
   Views/              Library → Books → Chapters → Reader, Repository, Settings
   Services/           ModuleStore (install/delete), PersonalData (local),
-                      GoogleDriveBackup (opt-in OAuth, no SDK), ModuleLoader
+                      ModuleLoader
 ```
 
 `SwordReader` is a clean-room, pure-Swift reader of the SWORD zText format
@@ -189,7 +163,7 @@ are your responsibility. Import only texts you have the right to use.
 ### Third-party names and trademarks
 
 "Apple", "iPhone", "App Store", and "iCloud" are trademarks of Apple Inc.
-"Google" and "Google Drive" are trademarks of Google LLC. "SWORD" and
+"SWORD" and
 "CrossWire" are names of the CrossWire Bible Society and its SWORD Project; we
 have not checked their trademark registrations. "Strong's" refers to Strong's
 Concordance. "God's Word" is also the name of a published Bible translation;
@@ -206,8 +180,6 @@ add, correct, or endorse their content.
 - Your data (installed Bibles, reading positions, bookmarks, notes, history,
   text size) is stored on your iPhone, or in your own iCloud Drive if you turn
   on iCloud sync.
-- Google Drive backup is off until you sign in. It uses the `drive.appdata`
-  scope only (see above). Backups are written to your own Drive.
 - The app has no analytics, advertising, or developer-run server. Downloads go
   straight from CrossWire's repository to your device.
 - Notes and bookmarks are never sent to the developer.

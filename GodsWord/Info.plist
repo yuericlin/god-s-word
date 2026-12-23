@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.2.54</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>60</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -46,11 +46,6 @@
 	<array>
 		<string>audio</string>
 	</array>
-	<!-- Google Drive OAuth URL scheme is added here only when the iOS OAuth
-	     client exists (see README "Google Drive backup setup"). A placeholder
-	     scheme (com.googleusercontent.apps.YOUR_CLIENT_ID) fails App Store
-	     upload validation, so the CFBundleURLTypes entry is intentionally
-	     absent until then. -->
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

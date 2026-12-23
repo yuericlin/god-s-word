@@ -80,9 +80,8 @@ public final class SwordModule: @unchecked Sendable {
     /// Cache of decompressed blocks, keyed by testament * 1_000_000 + block.
     /// Guarded by cacheLock: readers may hop across actors (ModuleLoader is an
     /// actor; call sites are main-actor), so unsynchronized mutation is a data race.
-    private var blockCache = [Int: [UInt8]]()
+    private var blockCache = LRUCache<Int, [UInt8]>(capacity: 12)
     private let cacheLock = NSLock()
-    private let maxCachedBlocks = 4
 
     /// - Parameter moduleDir: directory containing ot.bzv/.bzs/.bzz and nt.*.
     /// - Parameter format: the module's verse-index format, from its
@@ -207,7 +206,9 @@ public final class SwordModule: @unchecked Sendable {
 
     private func decompressedBlock(testament: Int, block: UInt32) throws -> [UInt8] {
         let key = testament * 1_000_000 + Int(block)
-        if let hit = cacheLock.withLock({ blockCache[key] }) { return hit }
+        if let hit = cacheLock.withLock({ blockCache.value(forKey: key) }) {
+            return hit
+        }
         let (index, data): ([BlockIndexEntry], [UInt8]) =
             testament == 1 ? (otBlockIndex, otData) : (ntBlockIndex, ntData)
         guard Int(block) < index.count else { throw SwordModuleError.corruptIndex("block") }
@@ -220,12 +221,7 @@ public final class SwordModule: @unchecked Sendable {
         } catch {
             throw SwordModuleError.decompressionFailed
         }
-        cacheLock.withLock {
-            if blockCache.count >= maxCachedBlocks {
-                blockCache.removeValue(forKey: blockCache.keys.first!)
-            }
-            blockCache[key] = decompressed
-        }
+        cacheLock.withLock { blockCache.set(decompressed, forKey: key) }
         return decompressed
     }
 
