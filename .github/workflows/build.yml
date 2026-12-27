@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Check generated project file
         run: python3 tools/gen_pbxproj.py --check
       - uses: swift-actions/setup-swift@v2
         with:
