@@ -642,7 +642,11 @@ struct AuxiliaryPanelView: View {
                 ReferenceChapterView(version: link.version,
                                      target: link.target,
                                      onReadChapter: { link.onReadChapter() },
-                                     onClose: { referenceLink = nil })
+                                     onClose: { referenceLink = nil },
+                                     onOpenReference: { target in
+                                         openReference(version: link.version,
+                                                       target: target)
+                                     })
                     .environmentObject(personalData)
                     .frame(height: panelHeight)
             } else {
@@ -716,9 +720,12 @@ struct AuxiliaryPanelView: View {
         // area instead (REQ-IP-4).
         .sheet(item: isPadDevice ? .constant(nil) : $referenceLink) { link in
             ReferenceChapterView(version: link.version,
-                                 target: link.target) {
-                link.onReadChapter()
-            }
+                                 target: link.target,
+                                 onReadChapter: { link.onReadChapter() },
+                                 onOpenReference: { target in
+                                     openReference(version: link.version,
+                                                   target: target)
+                                 })
             .environmentObject(personalData)
         }
         .sheet(isPresented: $showingCommentaryDownload, onDismiss: {
@@ -1871,6 +1878,21 @@ struct AuxiliaryPanelView: View {
         history.chapter = chapter
     }
 
+    /// Opens a passage in the reference chapter view
+    /// (REQ-AP-20) in `version` — a heading's parallel
+    /// reference tapped in the parallel or reference
+    /// rendering (REQ-RS-5). Read More jumps the reader
+    /// there, as a commentary reference's does.
+    private func openReference(version: BibleVersion,
+                               target: ScriptureReferenceTarget) {
+        referenceLink = ReferenceLink(version: version, target: target) {
+            jumpTo(testament: target.testament,
+                   book: target.book,
+                   chapter: target.chapter)
+            history.pendingVerse = target.verses.first
+        }
+    }
+
     /// Tapping a highlight views its passage in the reference
     /// chapter sheet (REQ-AP-20), in the version being read —
     /// highlights show in every version (REQ-HL-2), so unlike
@@ -1945,14 +1967,18 @@ struct AuxiliaryPanelView: View {
     }
 
     private var parallelTab: some View {
-        VStack(spacing: 0) {
+        let version = personalData.parallelSyncMode
+            ? parallelSyncVersion : parallelSeparateVersion
+        return VStack(spacing: 0) {
             ParallelChapterView(
-                version: personalData.parallelSyncMode
-                    ? parallelSyncVersion : parallelSeparateVersion,
+                version: version,
                 testament: parallelTarget.testament,
                 book: parallelTarget.book,
                 chapter: parallelTarget.chapter,
-                sync: personalData.parallelSyncMode ? parallelSync : nil)
+                sync: personalData.parallelSyncMode ? parallelSync : nil,
+                onOpenReference: { target in
+                    openReference(version: version, target: target)
+                })
         }
         .sheet(item: $parallelSettings) { kind in
             ParallelSettingsSheet(
@@ -2475,13 +2501,17 @@ struct ReferenceChapterView: View {
     /// of a sheet (iPad, REQ-IP-4): Done and Read More close
     /// through it rather than dismissing a presentation.
     var onClose: (() -> Void)? = nil
+    /// Opens another passage from a heading's parallel
+    /// reference tapped inside this view (REQ-RS-5); the
+    /// presenter swaps this view's target for it.
+    var onOpenReference: ((ScriptureReferenceTarget) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var personalData: PersonalData
     @State private var verses: [(verse: Int, text: String)] = []
     @State private var verseTokens: [(verse: Int, tokens: [WordToken])] = []
     @State private var jesusSpans: [Int: [(start: Int, end: Int)]] = [:]
-    @State private var headings: [Int: String] = [:]
+    @State private var headings: [Int: SectionHeading] = [:]
     @State private var speakerLabels: [Int: [SpeakerLabel]] = [:]
     @State private var strongsKey: String?
 
@@ -2609,6 +2639,12 @@ struct ReferenceChapterView: View {
                     strongsKey = key
                     return .handled
                 }
+                // A heading's parallel reference opens its
+                // passage (REQ-RS-5).
+                if let target = ScriptureReferences.target(from: url) {
+                    onOpenReference?(target)
+                    return .handled
+                }
                 // The verse:// links are rendering structure
                 // (see applyVerseLink), not navigation: a tap
                 // on the text does nothing.
@@ -2650,18 +2686,41 @@ struct ReferenceChapterView: View {
     // MARK: - Rendering (mirrors the reader's, minus its marks)
 
     /// A section heading as its own row in verse-by-verse
-    /// mode: the reading serif, semibold.
-    private func headingRow(_ heading: String) -> some View {
-        Text(heading)
-            .font(.system(size: personalData.fontSize, design: .serif).weight(.semibold))
+    /// mode: the reading serif, semibold, with its parallel
+    /// reference inline after it (REQ-RS-5).
+    private func headingRow(_ heading: SectionHeading) -> some View {
+        Text(attributedHeading(heading))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A section heading as a semibold run in paragraph mode.
-    private func attributedHeading(_ heading: String) -> AttributedString {
-        var run = AttributedString(heading)
-        run.font = .system(size: personalData.fontSize, design: .serif).weight(.semibold)
-        return run
+    /// A section heading as a semibold run in paragraph mode,
+    /// its parallel reference inline after it: blue, no
+    /// underline (style C, Eric Dec 27, 2026), tappable to
+    /// open the referenced passage.
+    private func attributedHeading(_ heading: SectionHeading) -> AttributedString {
+        var out = AttributedString("")
+        if !heading.text.isEmpty {
+            var run = AttributedString(heading.text)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+                .weight(.semibold)
+            out += run
+        }
+        for (index, ref) in heading.parallelRefs.enumerated() {
+            if index == 0, !heading.text.isEmpty {
+                out += AttributedString(" ")
+            }
+            var run = AttributedString(ref.display)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+                .weight(.semibold)
+            if let target = ref.target,
+               let url = ScriptureReferences.url(for: target) {
+                run.foregroundColor = .blue
+                run.underlineStyle = []
+                run.link = url
+            }
+            out += run
+        }
+        return out
     }
 
     private func attributedVerse(number: Int, text: String) -> AttributedString {
@@ -2924,12 +2983,15 @@ private struct ParallelChapterView: View {
     /// The shared anchor channel in sync mode; nil in
     /// separate mode.
     let sync: ParallelSyncState?
+    /// Opens a heading's parallel reference (REQ-RS-5) in
+    /// the reference chapter view.
+    let onOpenReference: (ScriptureReferenceTarget) -> Void
 
     @EnvironmentObject private var personalData: PersonalData
     @State private var verses: [(verse: Int, text: String)] = []
     @State private var verseTokens: [(verse: Int, tokens: [WordToken])] = []
     @State private var jesusSpans: [Int: [(start: Int, end: Int)]] = [:]
-    @State private var headings: [Int: String] = [:]
+    @State private var headings: [Int: SectionHeading] = [:]
     @State private var speakerLabels: [Int: [SpeakerLabel]] = [:]
     @State private var strongsKey: String?
     /// True while a sync-driven scroll is settling: its own
@@ -2986,6 +3048,12 @@ private struct ParallelChapterView: View {
             // entry, as in the reader.
             if url.scheme == "strongs", let key = url.host, !key.isEmpty {
                 strongsKey = key
+                return .handled
+            }
+            // A heading's parallel reference opens its
+            // passage (REQ-RS-5).
+            if let target = ScriptureReferences.target(from: url) {
+                onOpenReference(target)
                 return .handled
             }
             return .systemAction
@@ -3174,16 +3242,39 @@ private struct ParallelChapterView: View {
     // MARK: - Rendering (mirrors the reference chapter's,
     // minus its referenced-verse highlight)
 
-    private func headingRow(_ heading: String) -> some View {
-        Text(heading)
-            .font(.system(size: personalData.fontSize, design: .serif).weight(.semibold))
+    private func headingRow(_ heading: SectionHeading) -> some View {
+        Text(attributedHeading(heading))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func attributedHeading(_ heading: String) -> AttributedString {
-        var run = AttributedString(heading)
-        run.font = .system(size: personalData.fontSize, design: .serif).weight(.semibold)
-        return run
+    /// A section heading as a semibold run in paragraph mode,
+    /// its parallel reference inline after it: blue, no
+    /// underline (style C, Eric Dec 27, 2026), tappable to
+    /// open the referenced passage.
+    private func attributedHeading(_ heading: SectionHeading) -> AttributedString {
+        var out = AttributedString("")
+        if !heading.text.isEmpty {
+            var run = AttributedString(heading.text)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+                .weight(.semibold)
+            out += run
+        }
+        for (index, ref) in heading.parallelRefs.enumerated() {
+            if index == 0, !heading.text.isEmpty {
+                out += AttributedString(" ")
+            }
+            var run = AttributedString(ref.display)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+                .weight(.semibold)
+            if let target = ref.target,
+               let url = ScriptureReferences.url(for: target) {
+                run.foregroundColor = .blue
+                run.underlineStyle = []
+                run.link = url
+            }
+            out += run
+        }
+        return out
     }
 
     private func attributedVerse(number: Int, text: String) -> AttributedString {

@@ -159,7 +159,7 @@ enum BibleVersion: Identifiable, Equatable, Sendable {
         var verses: [(verse: Int, text: String)] = []
         var tokens: [(verse: Int, tokens: [WordToken])] = []
         var jesusSpans: [Int: [(start: Int, end: Int)]] = [:]
-        var headings: [Int: String] = [:]
+        var headings: [Int: SectionHeading] = [:]
         var speakerLabels: [Int: [SpeakerLabel]] = [:]
     }
 
@@ -206,7 +206,8 @@ enum BibleVersion: Identifiable, Equatable, Sendable {
                     bundle.verses.append(
                         (verse: verse, text: OsisPlain.sanitized(split.text)))
                     if let heading = split.heading {
-                        bundle.headings[verse] = OsisPlain.sanitized(heading)
+                        bundle.headings[verse] = SectionHeading(
+                            text: OsisPlain.sanitized(heading))
                     }
                     if let label = split.label {
                         bundle.speakerLabels[verse] = [
@@ -366,7 +367,7 @@ enum BibleVersion: Identifiable, Equatable, Sendable {
     /// verse number (REQ-RS-5). SWORD versions read the preverse
     /// section titles out of the module; private versions carry
     /// theirs as a "¶…¶" prefix on the verse string.
-    func loadHeadings(testament: Int, book: Int, chapter: Int) async -> [Int: String] {
+    func loadHeadings(testament: Int, book: Int, chapter: Int) async -> [Int: SectionHeading] {
         switch self {
         case .sword(let m):
             guard let mod = try? await ModuleLoader.shared.module(for: m)
@@ -375,7 +376,7 @@ enum BibleVersion: Identifiable, Equatable, Sendable {
         case .private(let b):
             let ob = overallBook(testament: testament, book: book)
             guard let texts = b.chapter(book: ob, chapter: chapter) else { return [:] }
-            var out = [Int: String]()
+            var out = [Int: SectionHeading]()
             for (i, text) in texts.enumerated() {
                 let split = PrivateBible.splitPreamble(
                     text,
@@ -383,7 +384,8 @@ enum BibleVersion: Identifiable, Equatable, Sendable {
                         testament: testament, book: book,
                         chapter: chapter, verse: i + 1))
                 if let heading = split.heading {
-                    out[i + 1] = OsisPlain.sanitized(heading)
+                    out[i + 1] = SectionHeading(
+                        text: OsisPlain.sanitized(heading))
                 }
             }
             return out

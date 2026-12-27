@@ -16,11 +16,16 @@ struct CompareView: View {
     let bookTitle: String
     /// Sorted verse numbers of the selection.
     let selectedVerses: [Int]
+    /// Opens a heading's parallel reference (REQ-RS-5); the
+    /// presenter dismisses Compare and shows the passage.
+    var onOpenReference: ((ScriptureReferenceTarget) -> Void)? = nil
 
     @EnvironmentObject private var personalData: PersonalData
     @Environment(\.dismiss) private var dismiss
     /// version id -> verse number -> text, filled in as chapters load.
     @State private var texts: [String: [Int: String]] = [:]
+    /// version id -> verse number -> section heading (REQ-RS-5).
+    @State private var headings: [String: [Int: SectionHeading]] = [:]
     @State private var showingVersions = false
 
     /// The current version first, then the Compare setting's versions.
@@ -79,6 +84,15 @@ struct CompareView: View {
                 CompareVersionsPicker()
             }
             .task(id: loadKey) { await load() }
+            .environment(\.openURL, OpenURLAction { url in
+                // A heading's parallel reference opens its
+                // passage (REQ-RS-5).
+                if let target = ScriptureReferences.target(from: url) {
+                    onOpenReference?(target)
+                    return .handled
+                }
+                return .systemAction
+            })
         }
     }
 
@@ -97,11 +111,44 @@ struct CompareView: View {
     private func rows(for version: BibleVersion) -> some View {
         if let chapterTexts = texts[version.id] {
             ForEach(selectedVerses, id: \.self) { verse in
+                if let heading = headings[version.id]?[verse] {
+                    headingRow(heading)
+                }
                 verseRow(verse, text: chapterTexts[verse])
             }
         } else {
             ProgressView()
         }
+    }
+
+    /// A section heading above its verse (REQ-RS-5): semibold,
+    /// its parallel reference inline after it, blue with no
+    /// underline (style C, Eric Dec 27, 2026), tappable.
+    private func headingRow(_ heading: SectionHeading) -> some View {
+        var out = AttributedString("")
+        if !heading.text.isEmpty {
+            var run = AttributedString(heading.text)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+                .weight(.semibold)
+            out += run
+        }
+        for (index, ref) in heading.parallelRefs.enumerated() {
+            if index == 0, !heading.text.isEmpty {
+                out += AttributedString(" ")
+            }
+            var run = AttributedString(ref.display)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+                .weight(.semibold)
+            if let target = ref.target,
+               let url = ScriptureReferences.url(for: target) {
+                run.foregroundColor = .blue
+                run.underlineStyle = []
+                run.link = url
+            }
+            out += run
+        }
+        return Text(out)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// One verse. Numbers show only when several verses are selected
@@ -128,20 +175,25 @@ struct CompareView: View {
         // as it lands.
         let missing = versions.filter { texts[$0.id] == nil }
         await withTaskGroup(
-            of: (String, [Int: String]).self
+            of: (String, [Int: String], [Int: SectionHeading]).self
         ) { group in
             for version in missing {
                 group.addTask {
-                    let rows = (try? await version.loadChapter(
+                    let bundle = (try? await version.loadChapterBundle(
                         testament: testament, book: book,
-                        chapter: chapter)) ?? []
+                        chapter: chapter,
+                        includeTokens: false,
+                        includeJesusSpans: false))
+                        ?? BibleVersion.ChapterBundle()
                     return (version.id, Dictionary(
-                        rows.map { ($0.verse, $0.text) },
-                        uniquingKeysWith: { first, _ in first }))
+                        bundle.verses.map { ($0.verse, $0.text) },
+                        uniquingKeysWith: { first, _ in first }),
+                        bundle.headings)
                 }
             }
-            for await (id, chapterTexts) in group {
+            for await (id, chapterTexts, chapterHeadings) in group {
                 texts[id] = chapterTexts
+                headings[id] = chapterHeadings
             }
         }
     }

@@ -334,6 +334,100 @@ final class StrongsTests: XCTestCase {
         // H/G routing happens in StrongsService: a lexicon only knows its own numbers.
     }
 
+/// A zlib stream holding `data` in one stored block.
+    private func storedZlib(_ data: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = [0x78, 0x01, 0x01]
+        let len = UInt16(data.count)
+        out += [UInt8(len & 0xff), UInt8(len >> 8)]
+        let nlen = ~len
+        out += [UInt8(nlen & 0xff), UInt8(nlen >> 8)]
+        out += data
+        var a: UInt32 = 1, b: UInt32 = 0
+        for byte in data { a = (a + UInt32(byte)) % 65521; b = (b + a) % 65521 }
+        let adler = (b << 16) | a
+        out += [UInt8(adler >> 24), UInt8((adler >> 16) & 0xff),
+                UInt8((adler >> 8) & 0xff), UInt8(adler & 0xff)]
+        return out
+    }
+
+    private func u32leBytes(_ v: UInt32) -> [UInt8] {
+        [UInt8(v & 0xff), UInt8((v >> 8) & 0xff),
+         UInt8((v >> 16) & 0xff), UInt8((v >> 24) & 0xff)]
+    }
+
+    // Regression (Dec 27, 2026): StrongsGreek is keyed by
+    // header, not position — lettered inserts and missing
+    // numbers shift the records, so positional lookup showed
+    // G1259's entry for G1271. Fixture records: preamble,
+    // 00001, 00002, 00002A (insert), 00004 (00003 absent).
+    // Positional lookup returns the insert for G3 and entry 4
+    // only by accident; keyed lookup returns entry 4 for G4
+    // and nil for the absent G3.
+    func testZLDKeyedByHeaderNotPosition() throws {
+        let dir = try tempDir()
+        let headers = ["00000", "00001", "00002", "00002A", "00004"]
+        let texts = ["preamble", "alpha one", "beta two",
+                     "beta insert", "delta four"]
+        // One compressed block: [count][(offset,size)...][data]
+        var block = u32leBytes(UInt32(texts.count))
+        var dataStart = 4 + texts.count * 8
+        var payload = [UInt8]()
+        for text in texts {
+            let bytes = [UInt8](text.utf8)
+            block += u32leBytes(UInt32(dataStart + payload.count))
+            block += u32leBytes(UInt32(bytes.count))
+            payload += bytes
+        }
+        block += payload
+        let stream = storedZlib(block)
+        var idx = [UInt8]()
+        var dat = [UInt8]()
+        for (i, header) in headers.enumerated() {
+            let record = [UInt8]((header + "\r\n").utf8)
+                + u32leBytes(0) + u32leBytes(UInt32(i))
+            idx += u32leBytes(UInt32(dat.count))
+            idx += u32leBytes(UInt32(record.count))
+            dat += record
+        }
+        try Data(idx).write(to: dir.appendingPathComponent("g.idx"))
+        try Data(dat).write(to: dir.appendingPathComponent("g.dat"))
+        try Data(u32leBytes(0) + u32leBytes(UInt32(stream.count)))
+            .write(to: dir.appendingPathComponent("g.zdx"))
+        try Data(stream).write(to: dir.appendingPathComponent("g.zdt"))
+        let lex = try StrongsLexicon.load(moduleDir: dir)
+        XCTAssertEqual(lex.definition(for: "G1"), "alpha one")
+        XCTAssertEqual(lex.definition(for: "G2"), "beta two")
+        XCTAssertNil(lex.definition(for: "G3"))
+        XCTAssertEqual(lex.definition(for: "G4"), "delta four")
+    }
+
+    // The same keying for RawLD: a lettered insert and a gap
+    // must not shift or invent entries.
+    func testRawLDKeyedByHeaderNotPosition() throws {
+        let dir = try tempDir()
+        let parts = ["preamble",
+                     "00001\\\n 1 one.",
+                     "00002\\\n 2 two.",
+                     "00002A\\\n 2a insert.",
+                     "00004\\\n 4 four."]
+        var dat = Data()
+        var idx = Data()
+        for part in parts {
+            let bytes = [UInt8](part.utf8)
+            var off = UInt32(dat.count).littleEndian
+            var size = UInt16(bytes.count).littleEndian
+            idx.append(Data(bytes: &off, count: 4))
+            idx.append(Data(bytes: &size, count: 2))
+            dat.append(contentsOf: bytes)
+        }
+        try idx.write(to: dir.appendingPathComponent("test.idx"))
+        try dat.write(to: dir.appendingPathComponent("test.dat"))
+        let lex = try StrongsLexicon.load(moduleDir: dir)
+        XCTAssertEqual(lex.definition(for: "H2"), "2 two.")
+        XCTAssertNil(lex.definition(for: "H3"))
+        XCTAssertEqual(lex.definition(for: "H4"), "4 four.")
+    }
+
     func testLexiconMissingIdx() throws {
         let dir = try tempDir()
         XCTAssertThrowsError(try StrongsLexicon.load(moduleDir: dir))

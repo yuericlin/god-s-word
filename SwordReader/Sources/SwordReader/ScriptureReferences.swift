@@ -58,6 +58,20 @@ public struct ScriptureReferenceTarget: Equatable, Sendable {
     }
 }
 
+/// One parallel-passage reference printed with a section
+/// heading (REQ-RS-5): its display text exactly as the
+/// version prints it (separators included), and the passage
+/// it opens — nil when the printed form does not parse, in
+/// which case it renders as plain text.
+public struct ParallelReference: Equatable, Sendable {
+    public let display: String
+    public let target: ScriptureReferenceTarget?
+    public init(display: String, target: ScriptureReferenceTarget?) {
+        self.display = display
+        self.target = target
+    }
+}
+
 public enum ScriptureReferences {
     public enum Segment: Equatable, Sendable {
         case text(String)
@@ -1055,6 +1069,284 @@ public enum ScriptureReferences {
                                           firstBook: nil, context: context)
         else { return nil }
         return (parsed.items, runEnd, parsed.context)
+    }
+
+    // MARK: - Parallel-passage references (section headings)
+
+    /// Parse a heading's parallel-passage reference — the
+    /// cross-reference a version prints with a section heading
+    /// (REQ-RS-5): a Chinese parallel title's "（路19·11—27）",
+    /// an ISV sechead's trailing scripRef ("Luke 3:23-28"), or
+    /// an English parallel title's "(Luke 19:11-27)". Returns
+    /// one entry per referenced passage, displays decorated
+    /// with the source's own separators (the Chinese
+    /// parentheses and "；" ride on the displays, so joining
+    /// them reproduces the printed form). A reference that
+    /// does not parse comes back as a single entry with a nil
+    /// target: it renders as plain text, never guessed and
+    /// never dropped. `contextOverallBook` is the 0-based book
+    /// the heading sits in, for a bookless first item
+    /// ("（4·1—14·22）" in Job names Job itself).
+    public static func parallelReferences(
+        in text: String, contextOverallBook: Int
+    ) -> [ParallelReference] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        if trimmed.hasPrefix("（") || trimmed.contains("·")
+            || trimmed.contains(where: { $0.unicodeScalars.first.map {
+                (0x4E00 ... 0x9FFF).contains($0.value) } ?? false }) {
+            if let parsed = chineseParallelReferences(
+                trimmed, contextOverallBook: contextOverallBook) {
+                return parsed
+            }
+            return [ParallelReference(display: trimmed, target: nil)]
+        }
+        // English: the prose detector, which already knows
+        // book names and ranges, item by item — a scripRef
+        // list ("Mark 14:53-65; Luke 22:54-55, 63-71") whose
+        // comma verse continuations the detector rejects as a
+        // whole still parses per item.
+        var refs: [ParallelReference] = []
+        var lastTarget: ScriptureReferenceTarget? = nil
+        for item in trimmed.split(separator: ";")
+            .map({ $0.trimmingCharacters(in: .whitespaces) })
+            where !item.isEmpty {
+            // A bookless item ("13:25-27") continues the
+            // previous item's book; an item that still does
+            // not parse (ISV's own "Mark 14:43-40") renders
+            // plain without taking the rest down with it.
+            let target = englishItemTarget(item)
+                ?? lastTarget.flatMap {
+                    englishContinuationTarget(item, after: $0)
+                }
+            if let target { lastTarget = target }
+            refs.append(ParallelReference(
+                display: refs.isEmpty ? item : "; " + item,
+                target: target))
+        }
+        return refs.isEmpty
+            ? [ParallelReference(display: trimmed, target: nil)]
+            : refs
+    }
+
+/// One English parallel item ("Luke 6:27-28, 32-36"): the
+    /// detector's target for its first part, plus any comma
+    /// verse continuations in the same chapter.
+    private static func englishItemTarget(
+        _ item: String
+    ) -> ScriptureReferenceTarget? {
+        let parts = item.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let first = parts.first else { return nil }
+        var target: ScriptureReferenceTarget? = nil
+        for segment in detectReferences(in: first) {
+            if case .reference(_, let found) = segment {
+                guard target == nil else { return nil }
+                target = found
+            }
+        }
+        guard var result = target else { return nil }
+        var verses = result.verses
+        for part in parts.dropFirst() {
+            let range = part.split(separator: "-").map(String.init)
+            if range.count == 1, let v = Int(range[0]) {
+                verses.append(v)
+            } else if range.count == 2, let a = Int(range[0]),
+                      let b = Int(range[1]), b >= a, b - a <= 200 {
+                verses.append(contentsOf: a ... b)
+            } else {
+                return nil
+            }
+        }
+        result = ScriptureReferenceTarget(
+            testament: result.testament, book: result.book,
+            chapter: result.chapter,
+            verses: Array(Set(verses)).sorted())
+        return result
+    }
+
+/// A bookless English continuation item ("13:25-27",
+    /// "12:10") in the previous item's book.
+    private static func englishContinuationTarget(
+        _ item: String, after previous: ScriptureReferenceTarget
+    ) -> ScriptureReferenceTarget? {
+        let parts = item.split(separator: ":").map(String.init)
+        guard parts.count == 2, let chapter = Int(parts[0]),
+              chapter >= 1
+        else { return nil }
+        let range = parts[1].split(separator: "-").map(String.init)
+        guard range.count == 1 || range.count == 2,
+              let a = Int(range[0]),
+              let b = range.count == 2 ? Int(range[1]) : a,
+              a >= 1, b >= a, b - a <= 200
+        else { return nil }
+        let books = Versification.kjv.books
+        guard previous.overallBook < books.count,
+              chapter <= books[previous.overallBook].chapters
+        else { return nil }
+        return ScriptureReferenceTarget(
+            testament: previous.testament, book: previous.book,
+            chapter: chapter, verses: Array(a ... b))
+    }
+
+    /// Chinese book abbreviations (和合本 form) in canonical
+    /// order, for parallel titles: 路 is Luke, 代上 is
+    /// 1 Chronicles, and so on.
+    private static let chineseBookAbbreviations: [String] = [
+        "创", "出", "利", "民", "申", "书", "士", "得", "撒上", "撒下",
+        "王上", "王下", "代上", "代下", "拉", "尼", "斯", "伯", "诗",
+        "箴", "传", "歌", "赛", "耶", "哀", "结", "但", "何", "珥",
+        "摩", "俄", "拿", "弥", "鸿", "哈", "番", "该", "亚", "玛",
+        "太", "可", "路", "约", "徒", "罗", "林前", "林后", "加",
+        "弗", "腓", "西", "帖前", "帖后", "提前", "提后", "多",
+        "门", "来", "雅", "彼前", "彼后", "约一", "约二", "约三",
+        "犹", "启",
+    ]
+
+    /// The Chinese parallel grammar, measured on the cmn
+    /// module's 619 parallel titles:
+    ///   list := item ("；" item)*
+    ///   item := [Book] chapter "·" verse ["—" [chapter "·"] verse]
+    ///           ("," verse ["—" verse])*
+    /// A bookless item continues the previous item's book (the
+    /// first, the heading's own book). A range crossing into a
+    /// later chapter targets its starting chapter's first
+    /// referenced verse, as commentary ranges do. Nil when
+    /// any item does not parse.
+    private static func chineseParallelReferences(
+        _ text: String, contextOverallBook: Int
+    ) -> [ParallelReference]? {
+        var body = text
+        if body.hasPrefix("（") || body.hasPrefix("(") {
+            body = String(body.dropFirst())
+        }
+        if body.hasSuffix("）") || body.hasSuffix(")") {
+            body = String(body.dropLast())
+        }
+        let items = body.split(whereSeparator: { $0 == "；" || $0 == ";" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !items.isEmpty, items.allSatisfy({ !$0.isEmpty })
+        else { return nil }
+        var overall = contextOverallBook
+        var lastChapter: Int? = nil
+        var out: [ParallelReference] = []
+        for (index, item) in items.enumerated() {
+            var rest = item
+            var namedBook = false
+            // A leading book abbreviation, longest first so
+            // 约一 wins over 约.
+            let books = chineseBookAbbreviations.enumerated()
+                .sorted { $0.element.count > $1.element.count }
+            for (bookIndex, abbrev) in books where rest.hasPrefix(abbrev) {
+                let tail = String(rest.dropFirst(abbrev.count))
+                if tail.first?.isNumber == true {
+                    overall = bookIndex
+                    rest = tail
+                    namedBook = true
+                    break
+                }
+            }
+            guard rest.first?.isNumber == true,
+                  let target = chineseItemTarget(
+                      rest, overall: overall,
+                      continuationChapter: namedBook ? nil : lastChapter)
+            else { return nil }
+            lastChapter = target.chapter
+            var display = (index == 0 ? "（" : "；") + item
+            if index == items.count - 1 { display += "）" }
+            out.append(ParallelReference(display: display, target: target))
+        }
+        return out
+    }
+
+    /// One Chinese item's target from its numeric tail
+    /// ("19·11—27", "1·1—14·22", "12·1—9，25").
+    private static func chineseItemTarget(
+        _ tail: String, overall: Int, continuationChapter: Int?
+    ) -> ScriptureReferenceTarget? {
+        let normalized = tail
+            .replacingOccurrences(of: "：", with: "·")
+            .replacingOccurrences(of: ":", with: "·")
+            .replacingOccurrences(of: ".", with: "·")
+            .replacingOccurrences(of: "–", with: "—")
+            .replacingOccurrences(of: "-", with: "—")
+            .replacingOccurrences(of: "~", with: "—")
+            .replacingOccurrences(of: "，", with: ",")
+        let parts = normalized.split(separator: ",")
+            .map(String.init)
+        guard let first = parts.first else { return nil }
+        // No "·": a chapter alone ("诗18" -> Psalm 18), or a
+        // verse continuation in the previous item's chapter
+        // ("赛38·1—8；21—22").
+        if !first.contains("·") {
+            let range = first.split(separator: "—").map(String.init)
+            let books = Versification.kjv.books
+            guard overall >= 0, overall < books.count else { return nil }
+            if let chapter = continuationChapter {
+                guard range.count == 1 || range.count == 2,
+                      let a = Int(range[0]),
+                      let b = range.count == 2 ? Int(range[1]) : a,
+                      b >= a, b - a <= 200
+                else { return nil }
+                return ScriptureReferenceTarget(
+                    testament: overall < 39 ? 1 : 2,
+                    book: overall < 39 ? overall + 1 : overall - 39 + 1,
+                    chapter: chapter, verses: Array(a ... b))
+            }
+            guard range.count == 1, let chapter = Int(range[0]),
+                  chapter >= 1, chapter <= books[overall].chapters
+            else { return nil }
+            return ScriptureReferenceTarget(
+                testament: overall < 39 ? 1 : 2,
+                book: overall < 39 ? overall + 1 : overall - 39 + 1,
+                chapter: chapter, verses: [])
+        }
+        // chapter·verse [— [chapter·] verse]
+        let range = first.split(separator: "—").map(String.init)
+        guard range.count == 1 || range.count == 2 else { return nil }
+        let start = range[0].split(separator: "·").map(String.init)
+        guard start.count == 2,
+              let chapter = Int(start[0]), let verse = Int(start[1])
+        else { return nil }
+        var verses = [verse]
+        if range.count == 2 {
+            let end = range[1].split(separator: "·").map(String.init)
+            if end.count == 2 {
+                // Cross-chapter: target the starting verse.
+                guard let endChapter = Int(end[0]),
+                      let endVerse = Int(end[1]),
+                      endChapter > chapter, endVerse >= 1
+                else { return nil }
+            } else if end.count == 1, let endVerse = Int(end[0]) {
+                guard endVerse >= verse, endVerse - verse <= 200
+                else { return nil }
+                verses = Array(verse ... endVerse)
+            } else {
+                return nil
+            }
+        }
+        // Verse-list continuations in the same chapter.
+        for part in parts.dropFirst() {
+            let sub = part.split(separator: "—").map(String.init)
+            if sub.count == 1, let v = Int(sub[0]) {
+                verses.append(v)
+            } else if sub.count == 2, let a = Int(sub[0]),
+                      let b = Int(sub[1]), b >= a, b - a <= 200 {
+                verses.append(contentsOf: a ... b)
+            } else {
+                return nil
+            }
+        }
+        let books = Versification.kjv.books
+        guard overall >= 0, overall < books.count,
+              chapter >= 1, chapter <= books[overall].chapters,
+              verses.allSatisfy({ $0 >= 1 && $0 <= 200 })
+        else { return nil }
+        return ScriptureReferenceTarget(
+            testament: overall < 39 ? 1 : 2,
+            book: overall < 39 ? overall + 1 : overall - 39 + 1,
+            chapter: chapter,
+            verses: Array(Set(verses)).sorted())
     }
 
     // MARK: - Reference URLs

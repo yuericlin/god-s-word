@@ -199,7 +199,14 @@ final class SearchIndexService {
                     }
                 }
             }
-            return "sword:\(module.id):\(total):\(Int(latest.timeIntervalSince1970))"
+            // The extraction version rides along: when verse-text
+            // extraction changes (headings recognized more
+            // broadly, REQ-RS-5, Dec 27, 2026), indexes built
+            // from the old extraction rebuild instead of serving
+            // heading text as verse text. Bump on any extraction
+            // change. Private versions extract by the ¶ rule,
+            // unchanged, so their fingerprint carries none.
+            return "sword:\(module.id):\(total):\(Int(latest.timeIntervalSince1970)):x2"
         case .private(let bible):
             // Cheap sample first: unchanged sample means
             // the cached full fingerprint still stands.

@@ -1455,7 +1455,8 @@ final class SectionHeadingRequirementsTests: XCTestCase {
         """
 
     func testSectionTitleExtracted() {
-        XCTAssertEqual(OsisPlain.sectionTitle(from: luke10_1), "The Seventy Sent Out")
+        XCTAssertEqual(OsisPlain.sectionHeadings(from: luke10_1).here?.text,
+                       "The Seventy Sent Out")
     }
 
     func testSectionTitleRemovedFromVerseText() {
@@ -1471,7 +1472,8 @@ final class SectionHeadingRequirementsTests: XCTestCase {
         let ps3_1 = """
             <title subType="x-preverse" type="section">Morning Prayer of Trust in God.</title> <title canonical="true" subType="x-preverse" type="psalm">A Psalm of David, when he fled from Absalom his son.</title> O Lord, how many are my foes!
             """
-        XCTAssertEqual(OsisPlain.sectionTitle(from: ps3_1), "Morning Prayer of Trust in God.")
+        XCTAssertEqual(OsisPlain.sectionHeadings(from: ps3_1).here?.text,
+                       "Morning Prayer of Trust in God.")
         let cleaned = OsisPlain.plainText(from: OsisPlain.removingSectionTitles(ps3_1))
         XCTAssertEqual(cleaned, "A Psalm of David, when he fled from Absalom his son. O Lord, how many are my foes!")
     }
@@ -1480,7 +1482,7 @@ final class SectionHeadingRequirementsTests: XCTestCase {
     // "Psalm 1 OVERVIEW" shape) is not a heading and is untouched.
     func testNonSectionTitleUntouched() {
         let raw = "<title type=\"x-s\">Psalm 1 OVERVIEW</title> Blessed is the man"
-        XCTAssertNil(OsisPlain.sectionTitle(from: raw))
+        XCTAssertNil(OsisPlain.sectionHeadings(from: raw).here)
         XCTAssertEqual(OsisPlain.removingSectionTitles(raw), raw)
     }
 
@@ -1535,9 +1537,9 @@ final class SectionHeadingRequirementsTests: XCTestCase {
         XCTAssertEqual(module.verse(testament: 1, book: 1, chapter: 1, verse: 1),
                        "In the beginning God created the heaven and the earth.")
         XCTAssertEqual(module.heading(testament: 1, book: 1, chapter: 1, verse: 1),
-                       "The Creation")
+                       SectionHeading(text: "The Creation"))
         XCTAssertEqual(module.chapterHeadings(testament: 1, book: 1, chapter: 1),
-                       [1: "The Creation"])
+                       [1: SectionHeading(text: "The Creation")])
     }
 
     // Single-parse chapter bundle: identical to composing the
@@ -1624,6 +1626,180 @@ final class SectionHeadingRequirementsTests: XCTestCase {
         XCTAssertEqual(rows.map { $0.raw },
                        module.chapterRaw(testament: 1, book: 1, chapter: 1).map { $0.raw })
     }
+    // LEB's form (2,437 in the module): an x-s title inside an
+    // x-preverse milestone, no subType on the title itself.
+    func testLEBPreverseXSTitleIsHeading() {
+        let raw = "<div type=\"x-milestone\" subType=\"x-preverse\" sID=\"pv1\"/><title type=\"x-s\">The Creation</title> <div type=\"x-milestone\" subType=\"x-preverse\" eID=\"pv1\"/>In the beginning, God created"
+        XCTAssertEqual(OsisPlain.sectionHeadings(from: raw).here?.text,
+                       "The Creation")
+        XCTAssertEqual(
+            OsisPlain.plainText(from: OsisPlain.removingSectionTitles(raw)),
+            "In the beginning, God created")
+    }
+
+    // A title inside a preverse milestone is a heading whatever
+    // its type (or lack of one) — the milestone is the marker.
+    func testPreverseTitleAnyTypeIsHeading() {
+        let raw = "<div type=\"x-milestone\" subType=\"x-preverse\" sID=\"pv1\"/><title>十童女的比喻</title> <div type=\"x-milestone\" subType=\"x-preverse\" eID=\"pv1\"/>那时，天国好比十个童女"
+        XCTAssertEqual(OsisPlain.sectionHeadings(from: raw).here?.text,
+                       "十童女的比喻")
+    }
+
+    // ISV's ThML sechead (913), its trailing scripRef becoming
+    // the heading's parallel reference.
+    func testSecheadWithScripRef() {
+        let raw = "<div class=\"sechead\">The Ancestry of Jesus Christ <scripRef>Luke 3:23-28</scripRef></div>This is a record of the birth"
+        let heading = OsisPlain.sectionHeadings(from: raw).here
+        XCTAssertEqual(heading?.text, "The Ancestry of Jesus Christ")
+        XCTAssertEqual(heading?.parallelRefs.count, 1)
+        XCTAssertEqual(heading?.parallelRefs.first?.display, "Luke 3:23-28")
+        XCTAssertEqual(heading?.parallelRefs.first?.target,
+                       ScriptureReferenceTarget(testament: 2, book: 3,
+                                               chapter: 3,
+                                               verses: Array(23 ... 28)))
+        XCTAssertEqual(
+            OsisPlain.plainText(from: OsisPlain.removingSectionTitles(raw)),
+            "This is a record of the birth")
+    }
+
+    // Canonical acrostic letters are scripture text, even
+    // inside a preverse milestone (KJV Psalm 119).
+    func testCanonicalAcrosticStaysInText() {
+        let raw = "<div type=\"x-milestone\" subType=\"x-preverse\" sID=\"pv94\"/><title canonical=\"true\" type=\"acrostic\">א ALEPH.</title> <div type=\"x-milestone\" subType=\"x-preverse\" eID=\"pv94\"/>Blessed are the undefiled"
+        XCTAssertNil(OsisPlain.sectionHeadings(from: raw).here)
+        XCTAssertEqual(
+            OsisPlain.plainText(from: OsisPlain.removingSectionTitles(raw)),
+            "א ALEPH. Blessed are the undefiled")
+    }
+
+    // The cmn parallel title beside a heading: the reference
+    // parses to Luke 19:11-27 and keeps its printed form.
+    func testChineseParallelReference() {
+        let raw = "<div type=\"x-milestone\" subType=\"x-preverse\" sID=\"pv1\"/><title type=\"section\">按才干接受托付的比喻</title> <title type=\"parallel\">（路19·11—27） </title> <div type=\"x-milestone\" subType=\"x-preverse\" eID=\"pv1\"/>有一个贵胄往远方去"
+        let heading = OsisPlain.sectionHeadings(
+            from: raw, testament: 2, book: 1).here
+        XCTAssertEqual(heading?.text, "按才干接受托付的比喻")
+        XCTAssertEqual(heading?.parallelRefs.first?.display, "（路19·11—27）")
+        XCTAssertEqual(heading?.parallelRefs.first?.target,
+                       ScriptureReferenceTarget(testament: 2, book: 3,
+                                               chapter: 19,
+                                               verses: Array(11 ... 27)))
+        let cleaned = OsisPlain.plainText(
+            from: OsisPlain.removingSectionTitles(raw))
+        XCTAssertEqual(cleaned, "有一个贵胄往远方去")
+    }
+
+    // A parallel title with no heading text still surfaces,
+    // as a reference-only heading.
+    func testParallelTitleAlone() {
+        let raw = "<div type=\"x-milestone\" subType=\"x-preverse\" sID=\"pv1\"/><title type=\"parallel\">（太4·1—11；可1·12—13） </title> <div type=\"x-milestone\" subType=\"x-preverse\" eID=\"pv1\"/>当下，耶稣被圣灵引到旷野"
+        let heading = OsisPlain.sectionHeadings(
+            from: raw, testament: 2, book: 3).here
+        XCTAssertEqual(heading?.text, "")
+        XCTAssertEqual(heading?.parallelRefs.map(\.display),
+                       ["（太4·1—11", "；可1·12—13）"])
+        XCTAssertEqual(heading?.parallelRefs.last?.target?.book, 2)
+    }
+
+    // Chinese grammar: continuations inherit the book, a
+    // bookless first item names the heading's own book, and a
+    // cross-chapter range targets its starting verse.
+    func testChineseParallelGrammar() {
+        let refs = ScriptureReferences.parallelReferences(
+            in: "（代上1·1—4；2·1—2）", contextOverallBook: 0)
+        XCTAssertEqual(refs.count, 2)
+        XCTAssertEqual(refs.last?.target?.overallBook, 12)
+        XCTAssertEqual(refs.last?.target?.chapter, 2)
+        let own = ScriptureReferences.parallelReferences(
+            in: "（4·1—14·22）", contextOverallBook: 17)
+        XCTAssertEqual(own.first?.target?.overallBook, 17)
+        XCTAssertEqual(own.first?.target?.chapter, 4)
+        XCTAssertEqual(own.first?.target?.verses, [1])
+        let english = ScriptureReferences.parallelReferences(
+            in: "(Luke 19:11-27)", contextOverallBook: 39)
+        XCTAssertEqual(english.first?.target,
+                       ScriptureReferenceTarget(testament: 2, book: 3,
+                                               chapter: 19,
+                                               verses: Array(11 ... 27)))
+        // Chapter-only and verse-only continuations, as the
+        // cmn titles write them ("（诗18）", "；21—22").
+        let chapterOnly = ScriptureReferences.parallelReferences(
+            in: "（诗18）", contextOverallBook: 9)
+        XCTAssertEqual(chapterOnly.first?.target?.overallBook, 18)
+        XCTAssertEqual(chapterOnly.first?.target?.chapter, 18)
+        XCTAssertEqual(chapterOnly.first?.target?.verses, [])
+        let continuation = ScriptureReferences.parallelReferences(
+            in: "（赛38·1—8；21—22）", contextOverallBook: 11)
+        XCTAssertEqual(continuation.last?.target?.chapter, 38)
+        XCTAssertEqual(continuation.last?.target?.verses, [21, 22])
+        // ISV scripRef comma continuations.
+        let isv = ScriptureReferences.parallelReferences(
+            in: "Luke 6:27-28, 32-36", contextOverallBook: 39)
+        XCTAssertEqual(isv.first?.target?.verses,
+                       [27, 28, 32, 33, 34, 35, 36])
+        let unparsed = ScriptureReferences.parallelReferences(
+            in: "（某处）", contextOverallBook: 0)
+        XCTAssertEqual(unparsed.first?.display, "（某处）")
+        XCTAssertNil(unparsed.first?.target)
+    }
+
+    // Several headings for one verse join, none is lost.
+    func testMultipleHeadingsJoin() {
+        let raw = "<div class=\"sechead\">First</div><div class=\"sechead\">Second</div>Verse text"
+        XCTAssertEqual(OsisPlain.sectionHeadings(from: raw).here?.text,
+                       "First\nSecond")
+    }
+
+    // A bracketed sub title inside a preverse milestone is a
+    // speaker label (the cmn Song's 〔新娘〕), not a heading.
+    func testBracketedSubTitleIsSpeakerLabel() {
+        let raw = "<div type=\"x-milestone\" subType=\"x-preverse\" sID=\"pv1\"/><title canonical=\"false\" type=\"sub\">〔新娘〕 </title> <div type=\"x-milestone\" subType=\"x-preverse\" eID=\"pv1\"/>愿他用口与我亲嘴"
+        XCTAssertNil(OsisPlain.sectionHeadings(from: raw).here)
+        XCTAssertEqual(OsisPlain.speakerLabels(from: raw),
+                       [SpeakerLabel(offset: 0, text: "〔新娘〕")])
+        XCTAssertEqual(
+            OsisPlain.plainText(from: OsisPlain.removingSpeakerLabels(
+                OsisPlain.removingSectionTitles(raw))),
+            "愿他用口与我亲嘴")
+    }
+
+    // An x-s title at an entry's tail heads the NEXT verse
+    // (LEB stores 185 there), through the module reader.
+    func testTrailingHeadingHeadsNextVerse() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("hdg2-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let entries = [
+            "In the beginning God created. <title type=\"x-s\">The Second Day</title>",
+            "And God said, Let there be a firmament.",
+        ]
+        var block = [UInt8]()
+        var offsets: [(start: Int, size: Int)] = []
+        for entry in entries {
+            let bytes = [UInt8](entry.utf8)
+            offsets.append((start: block.count, size: bytes.count))
+            block += bytes
+        }
+        let stream = storedZlib(block)
+        var bzv = [UInt8](repeating: 0, count: 24_115 * 10)
+        for (i, offset) in offsets.enumerated() {
+            let o = (4 + i) * 10
+            bzv.replaceSubrange(o ..< o + 4, with: u32le(0))
+            bzv.replaceSubrange(o + 4 ..< o + 8, with: u32le(UInt32(offset.start)))
+            bzv.replaceSubrange(o + 8 ..< o + 10, with: u16le(UInt16(offset.size)))
+        }
+        try Data(bzv).write(to: dir.appendingPathComponent("ot.bzv"))
+        try Data(u32le(0) + u32le(UInt32(stream.count)) + u32le(UInt32(block.count)))
+            .write(to: dir.appendingPathComponent("ot.bzs"))
+        try Data(stream).write(to: dir.appendingPathComponent("ot.bzz"))
+        let module = try SwordModule(moduleDir: dir, versification: .kjv)
+        XCTAssertEqual(module.chapterHeadings(testament: 1, book: 1, chapter: 1),
+                       [2: SectionHeading(text: "The Second Day")])
+        XCTAssertEqual(module.verse(testament: 1, book: 1, chapter: 1, verse: 1),
+                       "In the beginning God created.")
+    }
+
 }
 
 // MARK: - REQ-RS-8: speaker labels
@@ -1638,7 +1814,8 @@ final class SpeakerLabelRequirementsTests: XCTestCase {
         """
 
     func testScopeTitleIsNotASectionHeading() {
-        XCTAssertEqual(OsisPlain.sectionTitle(from: song5_1), "The Torment of Separation")
+        XCTAssertEqual(OsisPlain.sectionHeadings(from: song5_1).here?.text,
+                       "The Torment of Separation")
     }
 
     func testSpeakerLabelsExtractedWithOffsets() {

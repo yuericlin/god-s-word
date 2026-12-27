@@ -40,7 +40,7 @@ struct ReaderView: View {
     @State private var verses: [(verse: Int, text: String)] = []
     @State private var verseTokens: [(verse: Int, tokens: [WordToken])] = []
     /// Section headings ("subtitles") by verse number (REQ-RS-5).
-    @State private var headings: [Int: String] = [:]
+    @State private var headings: [Int: SectionHeading] = [:]
     /// Speaker labels by verse number (REQ-RS-8).
     @State private var speakerLabels: [Int: [SpeakerLabel]] = [:]
     /// Jesus-speech character spans by verse number (REQ-RL-1);
@@ -116,6 +116,23 @@ struct ReaderView: View {
     @State private var showingChapterNoteEditor = false
     @State private var showingBookNoteEditor = false
     @State private var showingCompare = false
+    /// A parallel reference tapped in a section heading
+    /// (REQ-RS-5), shown in the reference chapter sheet like
+    /// a commentary reference (REQ-AP-19/20). Identifiable
+    /// wrapper so the sheet always opens with fresh data.
+    @State private var headingReference: HeadingReference?
+    /// A heading reference tapped inside Compare, presented
+    /// when the Compare sheet has dismissed (two sheets at
+    /// once is unreliable).
+    @State private var pendingHeadingReference: HeadingReference?
+
+    private struct HeadingReference: Identifiable {
+        let target: ScriptureReferenceTarget
+        var id: String {
+            "\(target.testament)-\(target.book)-\(target.chapter)"
+                + "-\(target.verses.map(String.init).joined(separator: ","))"
+        }
+    }
     /// The Assign sheet's target, captured atomically with
     /// presentation (item-based sheet): verse nil for a
     /// chapter target, the selection's target verse
@@ -372,6 +389,14 @@ struct ReaderView: View {
             }
             if url.host == "verse" {
                 openNoteEditor(forKey: String(url.path.dropFirst()))
+                return .handled
+            }
+        case "ref":
+            // Tapping a heading's parallel reference opens the
+            // referenced passage (REQ-RS-5), as a commentary
+            // reference does (REQ-AP-19).
+            if let target = ScriptureReferences.target(from: url) {
+                headingReference = HeadingReference(target: target)
                 return .handled
             }
         default:
@@ -796,14 +821,40 @@ struct ReaderView: View {
             BookmarkEditView(bookmark: bookmark, history: history)
                 .environmentObject(personalData)
         }
-        .sheet(isPresented: $showingCompare) {
+        .sheet(isPresented: $showingCompare, onDismiss: {
+            if let pending = pendingHeadingReference {
+                pendingHeadingReference = nil
+                headingReference = pending
+            }
+        }) {
             CompareView(current: history.version,
                         available: availableVersions,
                         testament: history.testament,
                         book: history.book,
                         chapter: history.chapter,
                         bookTitle: history.bookTitle,
-                        selectedVerses: selectedVerses.sorted())
+                        selectedVerses: selectedVerses.sorted(),
+                        onOpenReference: { target in
+                            pendingHeadingReference =
+                                HeadingReference(target: target)
+                            showingCompare = false
+                        })
+                .environmentObject(personalData)
+        }
+        .sheet(item: $headingReference) { ref in
+            ReferenceChapterView(version: history.version,
+                                 target: ref.target,
+                                 onReadChapter: {
+                                     history.testament = ref.target.testament
+                                     history.book = ref.target.book
+                                     history.chapter = ref.target.chapter
+                                     history.pendingVerse =
+                                         ref.target.verses.first
+                                 },
+                                 onOpenReference: { target in
+                                     headingReference =
+                                         HeadingReference(target: target)
+                                 })
                 .environmentObject(personalData)
         }
         .sheet(item: $noteEditorItem) { item in
@@ -1118,18 +1169,41 @@ struct ReaderView: View {
     }
 
     /// A section heading ("subtitle", REQ-RS-5) as its own row in
-    /// verse-by-verse mode: the reading serif, semibold.
-    private func headingRow(_ heading: String) -> some View {
-        Text(heading)
-            .font(.system(size: personalData.fontSize, design: .serif).weight(.semibold))
+    /// verse-by-verse mode: the reading serif, semibold, with
+    /// its parallel reference inline after it.
+    private func headingRow(_ heading: SectionHeading) -> some View {
+        Text(attributedHeading(heading))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A section heading as a semibold run in paragraph mode.
-    private func attributedHeading(_ heading: String) -> AttributedString {
-        var run = AttributedString(heading)
-        run.font = .system(size: personalData.fontSize, design: .serif).weight(.semibold)
-        return run
+    /// A section heading as a semibold run in paragraph mode,
+    /// its parallel reference inline after it: blue, no
+    /// underline (style C, Eric Dec 27, 2026), tappable to
+    /// open the referenced passage.
+    private func attributedHeading(_ heading: SectionHeading) -> AttributedString {
+        var out = AttributedString("")
+        if !heading.text.isEmpty {
+            var run = AttributedString(heading.text)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+                .weight(.semibold)
+            out += run
+        }
+        for (index, ref) in heading.parallelRefs.enumerated() {
+            if index == 0, !heading.text.isEmpty {
+                out += AttributedString(" ")
+            }
+            var run = AttributedString(ref.display)
+            run.font = .system(size: personalData.fontSize, design: .serif)
+                .weight(.semibold)
+            if let target = ref.target,
+               let url = ScriptureReferences.url(for: target) {
+                run.foregroundColor = .blue
+                run.underlineStyle = []
+                run.link = url
+            }
+            out += run
+        }
+        return out
     }
 
     /// Whole chapter as one flowing paragraph (paragraph mode). Verse numbers
