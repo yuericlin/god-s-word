@@ -13,9 +13,10 @@ import SwordReader
 /// iPhone, so iPhone layout is unchanged.
 let readingColumnWidth: CGFloat = 720
 
-/// Whether this device is an iPad (REQ-IP-1): the auxiliary
-/// panel is always shown there, with no toggle button and
-/// no swipe-to-collapse. Main-actor isolated because
+/// Whether this device is an iPad (REQ-IP-1): in landscape
+/// the auxiliary panel is always shown there; in portrait
+/// it collapses like iPhone (Dec 28, 2026). Main-actor
+/// isolated because
 /// `UIDevice.current` is; every caller is a view.
 @MainActor var isPadDevice: Bool {
     UIDevice.current.userInterfaceIdiom == .pad
@@ -70,10 +71,12 @@ struct ReaderView: View {
 
     @State private var showingBookmarks = false
     /// The auxiliary panel starts collapsed on iPhone
-    /// (REQ-AP-1); its toggle is the arrow button in the
-    /// bottom bar. On iPad the panel is always shown and
-    /// this state is not used (REQ-IP-1).
+    /// (REQ-AP-1) and expanded on iPad; its toggle is the
+    /// arrow button in the bottom bar. In iPad landscape
+    /// the panel is always shown regardless (REQ-IP-1) —
+    /// this state then only takes effect back in portrait.
     @State private var panelCollapsed = true
+    @State private var panelStateInitialized = false
     @State private var strongsKey: String?
     @State private var dwellTask: Task<Void, Never>?
     /// Read-aloud playback for the chapter on screen (REQ-RA).
@@ -253,30 +256,29 @@ struct ReaderView: View {
 
     /// Landscape (wider than tall) puts the auxiliary panel
     /// beside the reader instead of below it (REQ-IP-3) —
-    /// reachable only on iPad, which is always expanded,
-    /// while the iPhone stays portrait. A collapsed panel
-    /// never takes the side slot.
+    /// reachable only on iPad, while the iPhone stays
+    /// portrait. Landscape always shows the panel, even
+    /// if it was collapsed in portrait (Dec 28, 2026).
     private var sideBySide: Bool {
         rootHeight > 0 && rootWidth > rootHeight
-            && (isPadDevice || !panelCollapsed)
     }
 
     /// The auxiliary panel: Notes / Commentary / Strong's /
     /// Recents / Highlights tabs (REQ-AP-1). It reads the
     /// same history and the verse selection; the reading
-    /// text is untouched. On iPhone it starts collapsed and
-    /// renders nothing until the bottom-bar toggle opens
-    /// it; on iPad it is always shown (REQ-IP-1).
+    /// text is untouched. Collapsed (iPhone, iPad portrait)
+    /// it renders nothing until the bottom-bar toggle opens
+    /// it; iPad landscape always shows it (REQ-IP-1).
     private var auxiliaryPanel: some View {
         AuxiliaryPanelView(history: history,
                            selectedVerses: selectedVerses,
                            availableVersions: availableVersions,
                            parallelSync: parallelSync,
-                           collapsed: isPadDevice
+                           collapsed: sideBySide
                                ? .constant(false) : $panelCollapsed,
                            totalHeight: rootHeight,
                            sideBySide: sideBySide,
-                           collapsible: !isPadDevice)
+                           collapsible: !sideBySide)
     }
 
     var body: some View {
@@ -353,7 +355,13 @@ struct ReaderView: View {
         // clears it when it leaves, so reports never reach a
         // reader that is not there. (On the body, not on
         // readerContent — see the factoring note there.)
-        .onAppear { SwipeBackGuard.shared.onSwipe = handleReaderSwipe }
+        .onAppear {
+            SwipeBackGuard.shared.onSwipe = handleReaderSwipe
+            if !panelStateInitialized {
+                panelStateInitialized = true
+                if isPadDevice { panelCollapsed = false }
+            }
+        }
         .onDisappear { SwipeBackGuard.shared.onSwipe = nil }
     }
 
@@ -1845,9 +1853,10 @@ struct ReaderView: View {
                     // Auxiliary panel toggle, next to the chapter
                     // controls (REQ-AP-1): an up arrow when the panel
                     // is collapsed, a down arrow when it is open.
-                    // No toggle on iPad, where the panel is always
-                    // shown (REQ-IP-1).
-                    if !isPadDevice {
+                    // No toggle in iPad landscape, where the panel
+                    // is always shown (REQ-IP-1); iPad portrait
+                    // collapses like iPhone (Dec 28, 2026).
+                    if !sideBySide {
                         Button { panelCollapsed.toggle() } label: {
                             Label(panelCollapsed ? "Show Panel" : "Hide Panel",
                                   systemImage: panelCollapsed ? "chevron.up" : "chevron.down")
