@@ -689,7 +689,8 @@ Multiple (KJV Gen 1:1-2):
 - **REQ-RS-2:** The settings side panel is opened by the
   hamburger button at the reader's top-left or a left-edge
   swipe (reader only). It sits behind the reader at full
-  width minus a 56pt sliver: opening pushes the reader
+  width minus a 56pt sliver (capped at 360pt on iPad,
+  Dec 28, 2026): opening pushes the reader
   right instead of overlapping it. The panel holds all
   settings — there is no separate full Settings page
   (Dec 20, 2026). Done, tapping the pushed reader, or the
@@ -1959,6 +1960,9 @@ Multiple (KJV Gen 1:1-2):
   content takes the full height. In portrait it sits below
   the reader with the percentage as its share of the total
   height, as before. Rotating animates between the layouts.
+  In landscape the bookmarks panel's right-edge swipe sits
+  at the screen edge over the auxiliary panel, since the
+  reader's trailing edge is mid-screen there (Dec 28, 2026).
 - **REQ-IP-4:** On iPad the reference chapter view
   (REQ-AP-20) shows in the auxiliary area, in the panel's
   place, instead of as a sheet: Done returns to the panel

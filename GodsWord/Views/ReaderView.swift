@@ -303,6 +303,14 @@ struct ReaderView: View {
                                 * CGFloat(personalData.panelHeightPercent)
                                 / 100)
                     }
+                    // Landscape: the screen's right edge is the
+                    // auxiliary panel's, not the reader's, so the
+                    // bookmarks strip must sit on the whole row
+                    // (Dec 28, 2026) — the reader's own strip is
+                    // mid-screen beside the divider here.
+                    .edgeNavigation(onForward: {
+                        showingBookmarks = true
+                    })
                 } else {
                     VStack(spacing: 0) {
                         readerContent
@@ -945,9 +953,12 @@ struct ReaderView: View {
     /// page. Closes with the hamburger, Done, or a tap on
     /// the pushed reader. Panel width: full width minus a
     /// 56pt sliver of
-    /// pushed main view (Dec 20, 2026).
+    /// pushed main view (Dec 20, 2026). On iPad that rule
+    /// makes the panel nearly full-screen, so it caps at
+    /// 360pt there (Dec 28, 2026); iPhone unchanged.
     private var panelWidth: CGFloat {
-        max(rootWidth - 56, 300)
+        let width = max(rootWidth - 56, 300)
+        return isPadDevice ? min(width, 360) : width
     }
 
     private var settingsDrawer: some View {
