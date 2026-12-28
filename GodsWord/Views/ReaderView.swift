@@ -669,7 +669,7 @@ struct ReaderView: View {
                     Menu {
                         Picker("Version", selection: versionSelection) {
                             ForEach(availableVersions, id: \.id) { v in
-                                Text(v.shortLabel).tag(v.id)
+                                Text("\(v.shortLabel)\n\(v.dropdownSubtitle)").tag(v.id)
                             }
                         }
                     } label: {

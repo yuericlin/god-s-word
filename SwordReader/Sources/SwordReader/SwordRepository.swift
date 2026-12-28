@@ -57,6 +57,18 @@ public struct ModuleInfo: Sendable {
         language.lowercased().hasPrefix("zh")
     }
 
+    /// Conf Abbreviation, e.g. "CUVs" for cmnCUs889eb (nil absent).
+    public var abbreviation: String? {
+        let a = (conf["Abbreviation"] ?? "").trimmingCharacters(in: .whitespaces)
+        return a.isEmpty ? nil : a
+    }
+
+    /// Header label: abbreviation when short (<=10, no spaces), else id.
+    public var shortLabel: String {
+        if let a = abbreviation, a.count <= 10, !a.contains(" ") { return a }
+        return id
+    }
+
     /// The module's catalog category, e.g. "Biblical Texts" or
     /// "Commentaries" (the conf's Category key; "" when absent).
     public var category: String {
