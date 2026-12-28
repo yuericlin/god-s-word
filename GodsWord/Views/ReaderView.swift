@@ -32,6 +32,21 @@ final class ReaderGeometryBox {
     var viewportHeight: CGFloat = 0
 }
 
+extension BibleVersion {
+    /// Version-menu label: abbreviation · id, then display name in
+    /// secondary color. The system Menu may override the color;
+    /// rendered result is device-verified.
+    var dropdownLabel: AttributedString {
+        var label = AttributedString(dropdownTitle)
+        if dropdownSubtitle != dropdownTitle {
+            var subtitle = AttributedString("\n" + dropdownSubtitle)
+            subtitle.foregroundColor = .secondary
+            label += subtitle
+        }
+        return label
+    }
+}
+
 struct ReaderView: View {
     let history: ReadingHistory
 
@@ -669,7 +684,7 @@ struct ReaderView: View {
                     Menu {
                         Picker("Version", selection: versionSelection) {
                             ForEach(availableVersions, id: \.id) { v in
-                                Text("\(v.shortLabel)\n\(v.dropdownSubtitle)").tag(v.id)
+                                Text(v.dropdownLabel).tag(v.id)
                             }
                         }
                     } label: {
