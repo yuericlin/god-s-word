@@ -271,21 +271,66 @@ public final class SwordModule: @unchecked Sendable {
 
     /// The section heading ("subtitle") printed before this verse,
     /// if the module carries one there — e.g. NASB's "The Seventy
-    /// Sent Out" at Luke 10:1 (REQ-RS-5).
-    public func heading(testament: Int, book: Int, chapter: Int, verse: Int) -> String? {
-        rawVerse(testament: testament, book: book, chapter: chapter, verse: verse)
-            .flatMap { OsisPlain.sectionTitle(from: $0) }
+    /// Sent Out" at Luke 10:1 (REQ-RS-5), with any parallel
+    /// reference printed with it.
+    public func heading(testament: Int, book: Int, chapter: Int, verse: Int)
+        -> SectionHeading?
+    {
+        chapterHeadings(testament: testament, book: book, chapter: chapter)[verse]
+    }
+
+    /// The entry before a chapter's first verse (the previous
+    /// chapter's or book's last verse), whose trailing heading
+    /// and speaker labels belong to this chapter's first verse.
+    private func previousEntry(testament: Int, book: Int, chapter: Int)
+        -> (book: Int, chapter: Int, verse: Int)?
+    {
+        if chapter > 1 {
+            return versification.verseCount(testament: testament, book: book,
+                                            chapter: chapter - 1)
+                .map { (book: book, chapter: chapter - 1, verse: $0) }
+        }
+        if book > 1,
+           let chapters = versification.book(testament: testament,
+                                             book: book - 1)?.chapters,
+           chapters > 0 {
+            return versification.verseCount(testament: testament, book: book - 1,
+                                            chapter: chapters)
+                .map { (book: book - 1, chapter: chapters, verse: $0) }
+        }
+        return nil
     }
 
     /// All section headings of a chapter, keyed by verse number.
-    public func chapterHeadings(testament: Int, book: Int, chapter: Int) -> [Int: String] {
+    /// A heading stored at an entry's tail heads the next verse,
+    /// across the chapter boundary too (LEB's trailing x-s
+    /// titles, REQ-RS-5).
+    public func chapterHeadings(testament: Int, book: Int, chapter: Int)
+        -> [Int: SectionHeading]
+    {
         guard let count = versification.verseCount(testament: testament, book: book, chapter: chapter)
         else { return [:] }
-        var out = [Int: String]()
+        var pending: SectionHeading? = nil
+        if let prev = previousEntry(testament: testament, book: book,
+                                    chapter: chapter),
+           let raw = rawVerse(testament: testament, book: prev.book,
+                              chapter: prev.chapter, verse: prev.verse) {
+            pending = OsisPlain.sectionHeadings(
+                from: raw, testament: testament, book: prev.book).trailing
+        }
+        var out = [Int: SectionHeading]()
         for v in 1 ... count {
-            if let h = heading(testament: testament, book: book, chapter: chapter, verse: v) {
-                out[v] = h
+            guard let raw = rawVerse(testament: testament, book: book,
+                                     chapter: chapter, verse: v)
+            else { continue }
+            let parts = OsisPlain.sectionHeadings(
+                from: raw, testament: testament, book: book)
+            var mine = pending
+            pending = parts.trailing
+            if let here = parts.here {
+                mine = mine.map { $0.merging(here) } ?? here
             }
+            if let mine { out[v] = mine }
         }
         return out
     }
@@ -303,24 +348,8 @@ public final class SwordModule: @unchecked Sendable {
         guard let count = versification.verseCount(testament: testament, book: book, chapter: chapter)
         else { return [:] }
         var pending: [SpeakerLabel] = []
-        // The entry before this chapter's first verse: the
-        // previous chapter's last verse, or the previous book's
-        // last verse of its last chapter at a book boundary.
-        let previous: (book: Int, chapter: Int, verse: Int)?
-        if chapter > 1 {
-            previous = versification.verseCount(testament: testament, book: book,
-                                                chapter: chapter - 1)
-                .map { (book: book, chapter: chapter - 1, verse: $0) }
-        } else if book > 1,
-                  let chapters = versification.book(testament: testament,
-                                                    book: book - 1)?.chapters,
-                  chapters > 0 {
-            previous = versification.verseCount(testament: testament, book: book - 1,
-                                                chapter: chapters)
-                .map { (book: book - 1, chapter: chapters, verse: $0) }
-        } else {
-            previous = nil
-        }
+        let previous = previousEntry(testament: testament, book: book,
+                                     chapter: chapter)
         if let p = previous,
            let raw = rawVerse(testament: testament, book: p.book,
                               chapter: p.chapter, verse: p.verse) {
@@ -502,7 +531,7 @@ public final class SwordModule: @unchecked Sendable {
         public let verses: [(verse: Int, text: String)]
         public let tokens: [(verse: Int, tokens: [WordToken])]
         public let jesusSpans: [Int: [(start: Int, end: Int)]]
-        public let headings: [Int: String]
+        public let headings: [Int: SectionHeading]
         public let speakerLabels: [Int: [SpeakerLabel]]
     }
 
@@ -514,25 +543,13 @@ public final class SwordModule: @unchecked Sendable {
             return ChapterBundle(verses: [], tokens: [], jesusSpans: [:],
                                  headings: [:], speakerLabels: [:])
         }
-        // A label trailing the entry before this chapter names
-        // this chapter's first verse (see chapterSpeakerLabels).
+        // A label or heading trailing the entry before this
+        // chapter names this chapter's first verse (see
+        // chapterSpeakerLabels / chapterHeadings).
         var pending: [SpeakerLabel] = []
-        let previous: (book: Int, chapter: Int, verse: Int)?
-        if chapter > 1 {
-            previous = versification.verseCount(testament: testament, book: book,
-                                                chapter: chapter - 1)
-                .map { (book: book, chapter: chapter - 1, verse: $0) }
-        } else if book > 1,
-                  let chapters = versification.book(testament: testament,
-                                                    book: book - 1)?.chapters,
-                  chapters > 0 {
-            previous = versification.verseCount(testament: testament, book: book - 1,
-                                                chapter: chapters)
-                .map { (book: book - 1, chapter: chapters, verse: $0) }
-        } else {
-            previous = nil
-        }
-        if let prev = previous,
+        var pendingHeading: SectionHeading? = nil
+        if let prev = previousEntry(testament: testament, book: book,
+                                    chapter: chapter),
            let raw = rawVerse(testament: testament, book: prev.book,
                               chapter: prev.chapter, verse: prev.verse) {
             let textLength = OsisPlain.plainText(
@@ -541,11 +558,13 @@ public final class SwordModule: @unchecked Sendable {
             pending = OsisPlain.speakerLabels(from: raw)
                 .filter { $0.offset > 0 && $0.offset >= textLength }
                 .map { SpeakerLabel(offset: 0, text: $0.text) }
+            pendingHeading = OsisPlain.sectionHeadings(
+                from: raw, testament: testament, book: prev.book).trailing
         }
         var verses = [(verse: Int, text: String)]()
         var tokens = [(verse: Int, tokens: [WordToken])]()
         var spans = [Int: [(start: Int, end: Int)]]()
-        var headings = [Int: String]()
+        var headings = [Int: SectionHeading]()
         var labels = [Int: [SpeakerLabel]]()
         verses.reserveCapacity(count)
         if includeTokens { tokens.reserveCapacity(count) }
@@ -561,9 +580,14 @@ public final class SwordModule: @unchecked Sendable {
                 OsisPlain.removingSectionTitles(raw))
             let text = OsisPlain.plainText(from: cleaned)
             verses.append((verse: v, text: text))
-            if let heading = OsisPlain.sectionTitle(from: raw) {
-                headings[v] = heading
+            let headingParts = OsisPlain.sectionHeadings(
+                from: raw, testament: testament, book: book)
+            var mineHeading = pendingHeading
+            pendingHeading = headingParts.trailing
+            if let here = headingParts.here {
+                mineHeading = mineHeading.map { $0.merging(here) } ?? here
             }
+            if let mineHeading { headings[v] = mineHeading }
             var mine = pending
             pending = []
             for label in OsisPlain.speakerLabels(from: raw) {

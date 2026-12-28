@@ -25,6 +25,30 @@ public struct SpeakerLabel: Equatable, Sendable {
     }
 }
 
+/// A section heading ("subtitle", REQ-RS-5): its text (empty
+/// when the version prints only a parallel reference) and the
+/// parallel-passage references printed with it, in order.
+public struct SectionHeading: Equatable, Sendable {
+    public let text: String
+    public let parallelRefs: [ParallelReference]
+    public init(text: String, parallelRefs: [ParallelReference] = []) {
+        self.text = text
+        self.parallelRefs = parallelRefs
+    }
+
+    public var isEmpty: Bool { text.isEmpty && parallelRefs.isEmpty }
+
+    /// Two headings for one verse as one: texts join with a
+    /// newline (each prints on its own line), references
+    /// accumulate in order.
+    public func merging(_ other: SectionHeading) -> SectionHeading {
+        let joined = [text, other.text].filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return SectionHeading(text: joined,
+                              parallelRefs: parallelRefs + other.parallelRefs)
+    }
+}
+
 public enum OsisPlain {
     public static func plainText(from osis: String) -> String {
         let withoutNotes = removeNotes(osis)
@@ -153,15 +177,65 @@ public enum OsisPlain {
     }
 
     /// A `<title>` element found in an entry: its full range, its
-    /// attributes, and its inner markup.
+    /// attributes, its inner markup, and whether it sits inside
+    /// an x-preverse milestone (the osis2mod wrapper that marks
+    /// material printed before the verse).
     private struct TitleElement {
         let range: Range<String.Index>
         let attrs: String
         let inner: String
+        let inPreverse: Bool
+
+        /// The title's type attribute, lowercased ("" when absent).
+        var type: String {
+            let a = attrs.lowercased()
+            // " type=" with its leading space, so subType's
+            // tail cannot false-match.
+            guard let start = a.range(of: " type=\"") else { return "" }
+            let rest = a[start.upperBound...]
+            guard let end = rest.firstIndex(of: "\"") else { return "" }
+            return String(rest[..<end])
+        }
+
+        var isCanonical: Bool {
+            attrs.lowercased().contains("canonical=\"true\"")
+        }
+
+        /// Marked preverse by the milestone wrapper or by its
+        /// own subType attribute.
+        var isPreverse: Bool {
+            inPreverse || attrs.lowercased().contains("x-preverse")
+        }
+    }
+
+    /// The x-preverse milestone spans of an entry: from each
+    /// `<div type="x-milestone" subType="x-preverse" sID=.../>`
+    /// to its matching eID div.
+    private static func preverseSpans(in s: String) -> [Range<String.Index>] {
+        var spans: [Range<String.Index>] = []
+        var open: String.Index? = nil
+        var i = s.startIndex
+        while i < s.endIndex,
+              let found = s[i...].range(of: "<div", options: .caseInsensitive),
+              let tagEnd = s[found.lowerBound...].firstIndex(of: ">") {
+            let tag = s[found.lowerBound ... tagEnd].lowercased()
+            if tag.contains("x-preverse") {
+                if tag.contains("sid=") {
+                    open = s.index(after: tagEnd)
+                } else if tag.contains("eid="), let start = open {
+                    spans.append(start ..< found.lowerBound)
+                    open = nil
+                }
+            }
+            i = s.index(after: tagEnd)
+        }
+        if let start = open { spans.append(start ..< s.endIndex) }
+        return spans
     }
 
     /// All <title>...</title> elements in the entry, in order.
     private static func titleElements(in s: String) -> [TitleElement] {
+        let spans = preverseSpans(in: s)
         var out: [TitleElement] = []
         var i = s.startIndex
         let end = s.endIndex
@@ -182,58 +256,237 @@ public enum OsisPlain {
             out.append(TitleElement(
                 range: found.lowerBound ..< close.upperBound,
                 attrs: String(tag),
-                inner: String(s[s.index(after: tagEnd) ..< close.lowerBound])))
+                inner: String(s[s.index(after: tagEnd) ..< close.lowerBound]),
+                inPreverse: spans.contains { $0.contains(found.lowerBound) }))
             i = close.upperBound
         }
         return out
     }
 
-    /// True for a preverse section title — the "subtitle" a version
-    /// prints before a verse (osis2mod marks it subType="x-preverse"
-    /// with type section/subsection). Canonical titles (psalm
-    /// superscriptions) are scripture text, never section titles.
-    private static func isSectionTitle(_ attrs: String) -> Bool {
-        let a = attrs.lowercased()
-        guard a.contains("x-preverse"), !a.contains("canonical=\"true\"") else { return false }
-        return a.contains("type=\"section\"") || a.contains("type=\"subsection\"")
-    }
-
-    /// The section heading ("subtitle") printed before a verse, if
-    /// the entry carries one — e.g. NASB's "The Seventy Sent Out"
-    /// at Luke 10:1 (REQ-RS-5).
-    public static func sectionTitle(from osis: String) -> String? {
-        for el in titleElements(in: osis) where isSectionTitle(el.attrs) {
-            let text = plainText(from: el.inner)
-            if !text.isEmpty { return text }
+    /// ThML section headings: ISV's `<div class="sechead">`
+    /// (913 in the NT module, census Dec 26, 2026), each often
+    /// ending in a `<scripRef>` parallel reference.
+    private static func secheadElements(
+        in s: String
+    ) -> [(range: Range<String.Index>, inner: String)] {
+        var out: [(range: Range<String.Index>, inner: String)] = []
+        var i = s.startIndex
+        let end = s.endIndex
+        while i < end, let found = s[i...].range(of: "<div", options: .caseInsensitive),
+              let tagEnd = s[found.lowerBound...].firstIndex(of: ">") {
+            let tag = s[found.lowerBound ... tagEnd].lowercased()
+            i = s.index(after: tagEnd)
+            guard tag.contains("sechead") else { continue }
+            guard let close = s.range(of: "</div>", options: .caseInsensitive,
+                                      range: i ..< end) else { break }
+            out.append((range: found.lowerBound ..< close.upperBound,
+                        inner: String(s[i ..< close.lowerBound])))
+            i = close.upperBound
         }
-        return nil
-    }
-
-    /// The entry with its section titles removed, so a heading does
-    /// not also appear inline in the verse text. Everything else —
-    /// including canonical psalm titles — is untouched.
-    public static func removingSectionTitles(_ osis: String) -> String {
-        let sections = titleElements(in: osis).filter { isSectionTitle($0.attrs) }
-        guard !sections.isEmpty else { return osis }
-        var out = ""
-        var cursor = osis.startIndex
-        for el in sections {
-            out += osis[cursor ..< el.range.lowerBound]
-            cursor = el.range.upperBound
-        }
-        out += osis[cursor...]
         return out
     }
 
-    /// True for a preverse scope title — the module's own marker
-    /// for a speaker label (NASB's "The Groom", "The Bride",
-    /// "The Chorus" in the Song; the same marker carries the
-    /// Psalms' book divisions, "BOOK 3" and kin). Canonical
-    /// titles are scripture text, never labels.
-    private static func isScopeTitle(_ attrs: String) -> Bool {
-        let a = attrs.lowercased()
-        guard a.contains("x-preverse"), !a.contains("canonical=\"true\"") else { return false }
-        return a.contains("type=\"scope\"")
+    /// What one heading-ish element of an entry is.
+    private enum HeadingKind {
+        case heading(SectionHeading)
+        case label(String)
+    }
+
+    private struct HeadingElement {
+        let range: Range<String.Index>
+        let kind: HeadingKind
+        /// No verse text follows it in the entry: it heads the
+        /// NEXT verse (LEB stores 185 headings at the previous
+        /// entry's tail, outside any preverse milestone).
+        let trailing: Bool
+    }
+
+    /// Every heading, parallel reference and speaker label an
+    /// entry carries, in document order. Recognition, broadened
+    /// Dec 27, 2026 from the module census (REQ-RS-5):
+    ///
+    /// - A non-canonical title inside an x-preverse milestone
+    ///   (or carrying subType="x-preverse" itself) is a section
+    ///   heading whatever its type — NASB's section/subsection,
+    ///   LEB's x-s (2,437) — except the types that mean
+    ///   something else: scope (speaker label), parallel (the
+    ///   heading's cross-reference), chapter/main (book and
+    ///   chapter titles), and a bracketed sub title (the cmn
+    ///   Song's 〔新娘〕 speaker labels).
+    /// - A type="parallel" title is the heading's parallel
+    ///   reference, wherever it sits.
+    /// - An x-s title at an entry's tail, outside any milestone,
+    ///   heads the next verse.
+    /// - A ThML sechead div is a heading; its scripRef is the
+    ///   parallel reference.
+    /// - Canonical titles (psalm superscriptions, acrostic
+    ///   letters) are scripture text and never appear here.
+    private static func headingElements(
+        in osis: String, contextOverallBook: Int
+    ) -> [HeadingElement] {
+        // First pass: classify, keeping ranges so trailing can
+        // be judged against the text that remains.
+        var found: [(range: Range<String.Index>, kind: HeadingKind)] = []
+        for el in titleElements(in: osis) {
+            if el.isCanonical { continue }
+            let text = plainText(from: el.inner)
+            switch el.type {
+            case "parallel":
+                let refs = ScriptureReferences.parallelReferences(
+                    in: text, contextOverallBook: contextOverallBook)
+                if !refs.isEmpty {
+                    found.append((el.range, .heading(
+                        SectionHeading(text: "", parallelRefs: refs))))
+                }
+            case "scope" where el.isPreverse:
+                if !text.isEmpty { found.append((el.range, .label(text))) }
+            case "sub" where el.isPreverse && isBracketed(text):
+                if !text.isEmpty { found.append((el.range, .label(text))) }
+            case "chapter", "main", "psalm", "acrostic":
+                continue
+            default:
+                if el.isPreverse {
+                    let heading = heading(fromInner: el.inner,
+                                          contextOverallBook: contextOverallBook)
+                    if !heading.isEmpty {
+                        found.append((el.range, .heading(heading)))
+                    }
+                } else if isSectionType(el.type) {
+                    // Outside a milestone only a trailing x-s
+                    // counts (it heads the next verse); an x-s
+                    // at an entry's head with text after it
+                    // (TDavid's "Psalm 1 OVERVIEW") stays text.
+                    let after = plainText(from: String(osis[el.range.upperBound...]))
+                    let before = plainText(from: String(osis[..<el.range.lowerBound]))
+                    if after.isEmpty, !before.isEmpty {
+                        let heading = heading(
+                            fromInner: el.inner,
+                            contextOverallBook: contextOverallBook)
+                        if !heading.isEmpty {
+                            found.append((el.range, .heading(heading)))
+                        }
+                    }
+                }
+            }
+        }
+        for el in secheadElements(in: osis) {
+            let heading = heading(fromInner: el.inner,
+                                  contextOverallBook: contextOverallBook)
+            if !heading.isEmpty {
+                found.append((el.range, .heading(heading)))
+            }
+        }
+        found.sort { $0.range.lowerBound < $1.range.lowerBound }
+        // Trailing: no verse text after the element once every
+        // later heading/label element is taken out, and some
+        // verse text before it (a heading in an otherwise
+        // empty entry heads its own verse).
+        return found.map { item in
+            var tail = ""
+            var cursor = item.range.upperBound
+            for later in found where later.range.lowerBound >= cursor {
+                tail += osis[cursor ..< later.range.lowerBound]
+                cursor = later.range.upperBound
+            }
+            tail += osis[cursor...]
+            var head = ""
+            var headCursor = osis.startIndex
+            for earlier in found where earlier.range.upperBound <= item.range.lowerBound {
+                head += osis[headCursor ..< earlier.range.lowerBound]
+                headCursor = earlier.range.upperBound
+            }
+            head += osis[headCursor ..< item.range.lowerBound]
+            let before = plainText(from: head)
+            return HeadingElement(
+                range: item.range, kind: item.kind,
+                trailing: plainText(from: tail).isEmpty && !before.isEmpty)
+        }
+    }
+
+    /// section / subsection / x-s / x-s1... heading types.
+    private static func isSectionType(_ type: String) -> Bool {
+        if type == "section" || type == "subsection" { return true }
+        guard type.hasPrefix("x-s") else { return false }
+        return type.dropFirst(3).allSatisfy { $0.isNumber }
+    }
+
+    /// 〔新娘〕 / [The Bride] — a bracketed sub title is a
+    /// speaker label, not a heading.
+    private static func isBracketed(_ text: String) -> Bool {
+        (text.hasPrefix("〔") && text.hasSuffix("〕"))
+            || (text.hasPrefix("[") && text.hasSuffix("]"))
+    }
+
+    /// A heading from an element's inner markup: any scripRef /
+    /// reference element inside it is the parallel reference,
+    /// the rest is the heading text.
+    private static func heading(
+        fromInner inner: String, contextOverallBook: Int
+    ) -> SectionHeading {
+        var refs: [ParallelReference] = []
+        var text = inner
+        for tag in ["scripRef", "reference"] {
+            while let open = text.range(of: "<\(tag)", options: .caseInsensitive),
+                  let tagEnd = text[open.lowerBound...].firstIndex(of: ">"),
+                  let close = text.range(of: "</\(tag)>", options: .caseInsensitive,
+                                         range: text.index(after: tagEnd) ..< text.endIndex) {
+                let content = plainText(from: String(
+                    text[text.index(after: tagEnd) ..< close.lowerBound]))
+                refs.append(contentsOf: ScriptureReferences.parallelReferences(
+                    in: content, contextOverallBook: contextOverallBook))
+                text.removeSubrange(open.lowerBound ..< close.upperBound)
+            }
+        }
+        return SectionHeading(text: plainText(from: text), parallelRefs: refs)
+    }
+
+    private static func removingRanges(
+        _ ranges: [Range<String.Index>], from s: String
+    ) -> String {
+        guard !ranges.isEmpty else { return s }
+        var out = ""
+        var cursor = s.startIndex
+        for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if range.lowerBound > cursor {
+                out += s[cursor ..< range.lowerBound]
+            }
+            cursor = max(cursor, range.upperBound)
+        }
+        out += s[cursor...]
+        return out
+    }
+
+    /// The entry's section heading, split by where it belongs:
+    /// `here` heads this verse, `trailing` heads the next (a
+    /// heading stored at this entry's tail). Several headings
+    /// for one verse join with a newline; parallel references
+    /// accumulate in order. Nil when the entry carries none.
+    public static func sectionHeadings(
+        from osis: String, testament: Int = 1, book: Int = 1
+    ) -> (here: SectionHeading?, trailing: SectionHeading?) {
+        let overall = testament == 1 ? book - 1 : 39 + book - 1
+        var here: SectionHeading? = nil
+        var trailing: SectionHeading? = nil
+        for el in headingElements(in: osis, contextOverallBook: overall) {
+            guard case .heading(let heading) = el.kind else { continue }
+            if el.trailing {
+                trailing = trailing.map { $0.merging(heading) } ?? heading
+            } else {
+                here = here.map { $0.merging(heading) } ?? heading
+            }
+        }
+        return (here, trailing)
+    }
+
+    /// The entry with its section headings and parallel
+    /// references removed, so neither also appears inline in
+    /// the verse text. Everything else — including canonical
+    /// psalm titles and speaker labels — is untouched.
+    public static func removingSectionTitles(_ osis: String) -> String {
+        let ranges = headingElements(in: osis, contextOverallBook: 0)
+            .filter { if case .heading = $0.kind { return true }; return false }
+            .map(\.range)
+        return removingRanges(ranges, from: osis)
     }
 
     /// The entry with its speaker labels removed, so a label
@@ -241,30 +494,23 @@ public enum OsisPlain {
     /// Everything else — including canonical psalm titles — is
     /// untouched.
     public static func removingSpeakerLabels(_ osis: String) -> String {
-        let scopes = titleElements(in: osis).filter { isScopeTitle($0.attrs) }
-        guard !scopes.isEmpty else { return osis }
-        var out = ""
-        var cursor = osis.startIndex
-        for el in scopes {
-            out += osis[cursor ..< el.range.lowerBound]
-            cursor = el.range.upperBound
-        }
-        out += osis[cursor...]
-        return out
+        let ranges = headingElements(in: osis, contextOverallBook: 0)
+            .filter { if case .label = $0.kind { return true }; return false }
+            .map(\.range)
+        return removingRanges(ranges, from: osis)
     }
 
     /// The speaker labels an entry carries (REQ-RS-8), in
     /// order, each with the character offset in the verse's
-    /// plain text (section titles and labels removed) at which
-    /// it belongs. A label that sat after the verse's text gets
-    /// an offset equal to the text's length — it names the next
-    /// verse's speech; see `SpeakerLabel`.
+    /// plain text (section headings and labels removed) at
+    /// which it belongs. A label that sat after the verse's
+    /// text gets an offset equal to the text's length — it
+    /// names the next verse's speech; see `SpeakerLabel`.
     public static func speakerLabels(from osis: String) -> [SpeakerLabel] {
         let text = plainText(from: removingSpeakerLabels(removingSectionTitles(osis)))
         var out: [SpeakerLabel] = []
-        for el in titleElements(in: osis) where isScopeTitle(el.attrs) {
-            let label = plainText(from: el.inner)
-            guard !label.isEmpty else { continue }
+        for el in headingElements(in: osis, contextOverallBook: 0) {
+            guard case .label(let label) = el.kind else { continue }
             let prefix = String(osis[..<el.range.lowerBound])
             var offset = plainText(
                 from: removingSpeakerLabels(removingSectionTitles(prefix))).count

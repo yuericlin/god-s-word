@@ -1,7 +1,12 @@
 // StrongsLexicon.swift
 // Reader for Strong's lexicon modules: StrongsHebrew (RawLD driver) and
-// StrongsGreek (zLD driver). Both are keyed positionally: H/G number N
-// lives at index record N (record 0 is preamble).
+// StrongsGreek (zLD driver). Entries are keyed by their header, NOT by
+// record position: StrongsGreek carries lettered inserts (00031A) and
+// omits some numbers, so record N is usually not entry N (measured
+// Dec 27, 2026: only 123 of G1...G5624 sit at their positional record;
+// G1271's record held G1259). A header-to-record map is built once at
+// load; a number with no header is absent and reads nil. StrongsHebrew
+// headers happen to be positional, so its lookups are unchanged.
 //
 // RawLD: <base>.idx holds 6-byte records (dataOffset u32 LE, dataSize u16 LE);
 //        <base>.dat holds the entry text.
@@ -29,12 +34,75 @@ public final class StrongsLexicon: @unchecked Sendable {
     }
 
     private let backing: Backing
+    /// Strong's number -> index record, from the entry headers.
+    /// Empty only when no header parses at all; then (and only
+    /// then) lookup falls back to the positional record.
+    private let recordByNumber: [Int: Int]
     private var blockCache = [Int: [UInt8]]()
     private let cacheLock = NSLock()
     private let maxCachedBlocks = 8
 
     private init(backing: Backing) {
         self.backing = backing
+        self.recordByNumber = Self.headerMap(backing)
+    }
+
+    /// Builds the number-to-record map from the entry headers:
+    /// zLD records carry "NNNNN\r\n" at the head of their .dat
+    /// slice; RawLD entries open with a "NNNNN\\" line. A
+    /// lettered header (00031A) is an insert between numbers,
+    /// not a numbered entry, so it takes no slot in the map;
+    /// the first record wins a duplicated plain number.
+    private static func headerMap(_ backing: Backing) -> [Int: Int] {
+        var map: [Int: Int] = [:]
+        switch backing {
+        case .rawLD(let idx, let dat):
+            let recSize = 6
+            for record in 0 ..< idx.count / recSize {
+                let o = record * recSize
+                let dataOffset = Int(readU32LE(idx, o))
+                let dataSize = Int(readU16LE(idx, o + 4))
+                guard dataSize > 0, dataOffset >= 0,
+                      dataOffset + dataSize <= dat.count else { continue }
+                let slice = dat[dataOffset ..< dataOffset + dataSize]
+                let lineEnd = slice.firstIndex(of: 0x0A) ?? slice.endIndex
+                var header = slice[..<lineEnd]
+                if header.last == 0x0D { header = header.dropLast() }
+                if header.last == 0x5C { header = header.dropLast() } // "\"
+                if let n = plainNumber(header), map[n] == nil {
+                    map[n] = record
+                }
+            }
+        case .zLD(let idx, let dat, _, _):
+            let recSize = 8
+            for record in 0 ..< idx.count / recSize {
+                let o = record * recSize
+                let datOffset = Int(readU32LE(idx, o))
+                let datSize = Int(readU32LE(idx, o + 4))
+                let recEnd = datOffset + datSize
+                guard datSize > 0, datOffset >= 0, recEnd <= dat.count
+                else { continue }
+                var p = datOffset
+                while p + 1 < recEnd,
+                      !(dat[p] == 0x0D && dat[p + 1] == 0x0A) { p += 1 }
+                guard p + 1 < recEnd else { continue }
+                if let n = plainNumber(dat[datOffset ..< p]),
+                   map[n] == nil {
+                    map[n] = record
+                }
+            }
+        }
+        return map
+    }
+
+    /// The number a header names, when the header is digits
+    /// only ("01271" -> 1271); nil for a lettered insert
+    /// ("00031A"), the preamble, or anything else.
+    private static func plainNumber(_ header: ArraySlice<UInt8>) -> Int? {
+        guard !header.isEmpty,
+              header.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 })
+        else { return nil }
+        return Int(String(bytes: header, encoding: .ascii) ?? "")
     }
 
     /// Loads a lexicon from its module directory (the DataPath directory,
@@ -73,12 +141,19 @@ public final class StrongsLexicon: @unchecked Sendable {
         if let custom = Self.chiUnsExtensionDefinition(for: "\(prefix)\(n)") {
             return custom
         }
+        // Keyed by header, never by position (see the file
+        // header): a number the module does not carry is
+        // absent, not whatever record sits at that index.
+        guard let record = recordByNumber[n]
+                ?? (recordByNumber.isEmpty ? n : nil)
+        else { return nil }
         let raw: String?
         switch backing {
         case .rawLD(let idx, let dat):
-            raw = Self.rawLDEntry(n: n, idx: idx, dat: dat)
+            raw = Self.rawLDEntry(record: record, idx: idx, dat: dat)
         case .zLD(let idx, let dat, let zdx, let zdt):
-            raw = zLDEntry(n: n, idx: idx, dat: dat, zdx: zdx, zdt: zdt)
+            raw = zLDEntry(record: record, idx: idx, dat: dat,
+                           zdx: zdx, zdt: zdt)
         }
         return raw.map { Self.cleanDefinition($0) }
     }
@@ -125,20 +200,20 @@ public final class StrongsLexicon: @unchecked Sendable {
         return n
     }
 
-    private static func rawLDEntry(n: Int, idx: [UInt8], dat: [UInt8]) -> String? {
+    private static func rawLDEntry(record: Int, idx: [UInt8], dat: [UInt8]) -> String? {
         let recSize = 6
-        guard (n + 1) * recSize <= idx.count else { return nil }
-        let o = n * recSize
+        guard record >= 0, (record + 1) * recSize <= idx.count else { return nil }
+        let o = record * recSize
         let dataOffset = Int(readU32LE(idx, o))
         let dataSize = Int(readU16LE(idx, o + 4))
         guard dataSize > 0, dataOffset >= 0, dataOffset + dataSize <= dat.count else { return nil }
-        return String(bytes: dat[dataOffset ..< dataOffset + dataSize], encoding: .utf8)
+        return decodeEntry(dat[dataOffset ..< dataOffset + dataSize])
     }
 
-    private func zLDEntry(n: Int, idx: [UInt8], dat: [UInt8], zdx: [UInt8], zdt: [UInt8]) -> String? {
+    private func zLDEntry(record: Int, idx: [UInt8], dat: [UInt8], zdx: [UInt8], zdt: [UInt8]) -> String? {
         let recSize = 8
-        guard (n + 1) * recSize <= idx.count else { return nil }
-        let o = n * recSize
+        guard record >= 0, (record + 1) * recSize <= idx.count else { return nil }
+        let o = record * recSize
         let datOffset = Int(readU32LE(idx, o))
         let datSize = Int(readU32LE(idx, o + 4))
         let recEnd = datOffset + datSize
@@ -163,7 +238,7 @@ public final class StrongsLexicon: @unchecked Sendable {
         let dataOffset = Int(readU32LE(block, eo))
         let dataSize = Int(readU32LE(block, eo + 4))
         guard dataSize > 0, dataOffset >= 0, dataOffset + dataSize <= block.count else { return nil }
-        return String(bytes: block[dataOffset ..< dataOffset + dataSize], encoding: .utf8)
+        return decodeEntry(block[dataOffset ..< dataOffset + dataSize])
     }
 
     private func decompressedZLDBlock(_ block: Int, zdx: [UInt8], zdt: [UInt8]) -> [UInt8]? {
@@ -364,4 +439,13 @@ private func readU16LE(_ d: [UInt8], _ o: Int) -> UInt16 {
 
 private func readU32LE(_ d: [UInt8], _ o: Int) -> UInt32 {
     UInt32(d[o]) | (UInt32(d[o + 1]) << 8) | (UInt32(d[o + 2]) << 16) | (UInt32(d[o + 3]) << 24)
+}
+
+/// Entry bytes as text: UTF-8, with a Windows-1252 fallback
+/// for the handful of StrongsHebrew entries carrying a stray
+/// 0x8A byte (H2040 and kin), which strict UTF-8 decoding
+/// turned into a missing definition.
+private func decodeEntry(_ bytes: ArraySlice<UInt8>) -> String? {
+    String(bytes: bytes, encoding: .utf8)
+        ?? String(bytes: bytes, encoding: .windowsCP1252)
 }

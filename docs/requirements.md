@@ -377,6 +377,12 @@ Multiple (KJV Gen 1:1-2):
   Chapter jumps as the view's other citations do.
   Without a supplied Strong's version, no footnote
   shows.
+- **REQ-ST-10:** Lexicon entries are keyed by their header, never
+  by record position: StrongsGreek carries lettered inserts and
+  omits 135 numbers, so positional lookup showed the wrong entry
+  for nearly every Greek number (G1271 showed G1259; fixed
+  Dec 27, 2026). A number the module does not carry shows no
+  entry rather than a neighbour's.
 
 ---
 
@@ -703,18 +709,35 @@ Multiple (KJV Gen 1:1-2):
 - **REQ-RS-4:** The Strong's numbers toggle appears only when the version
   supports Strong's (see REQ-ST-1).
 - **REQ-RS-5:** A section heading ("subtitle") a version prints before
-  a verse — an OSIS preverse section title, e.g. NASB's "The Seventy
-  Sent Out" at Luke 10:1 — renders as a semibold heading in the
-  reading serif: its own line above the verse in paragraph mode,
-  its own row in verse-by-verse mode, in both plain and Strong's
-  renderings. The heading no longer appears inline in the verse
-  text. Canonical psalm titles are scripture text and stay in the
-  verse. Versions whose modules carry no such titles are
-  unaffected. Private JSON versions carry a heading as a "¶…¶"
-  prefix on the verse string (a private-version convention) and are
-  treated exactly the same way; the pilcrow markers never render.
-  Preverse titles of type "scope" are speaker labels, not
-  headings (REQ-RS-8).
+  a verse — e.g. NASB's "The Seventy Sent Out" at Luke 10:1 —
+  renders as a semibold heading in the reading serif: its own line
+  above the verse in paragraph mode (a blank line before it, the
+  verse starting a new paragraph after it), its own row in
+  verse-by-verse mode, in both plain and Strong's renderings, and
+  in the parallel, reference and Compare renderings. Recognition
+  (broadened Dec 27, 2026 from a module census): a non-canonical
+  OSIS title inside an x-preverse milestone, whatever its type
+  (NASB section/subsection, LEB x-s), a trailing x-s title at the
+  previous entry's tail (it heads the next verse), and a ThML
+  sechead div (ISV). The heading no longer appears inline in the
+  verse text, and recognized headings are excluded from the search
+  index's verse text (the index fingerprint carries an extraction
+  version, so older indexes rebuild). Canonical titles — psalm
+  superscriptions, acrostic letters — are scripture text and stay
+  in the verse. Several headings for one verse print each on its
+  own line. A parallel-passage reference printed with the heading
+  (a cmn type="parallel" title, "（路19·11—27）"; an ISV sechead's
+  scripRef) stays inline after the heading text — or alone when
+  the version prints no heading text — in blue with no underline,
+  and tapping it opens the referenced passage in the reference
+  chapter view (REQ-AP-20), like a commentary reference; a
+  reference that does not parse renders as plain text. Versions
+  whose modules carry no such titles are unaffected. Private JSON
+  versions carry a heading as a "¶…¶" prefix on the verse string
+  (a private-version convention) and are treated exactly the same
+  way; the pilcrow markers never render. Preverse titles of type
+  "scope", and bracketed sub titles (the cmn Song's 〔新娘〕), are
+  speaker labels, not headings (REQ-RS-8).
 - **REQ-RS-6:** Verse text is whitespace-sanitized for display in
   every version and mode (`OsisPlain.sanitized`, applied at the
   end of `plainText` and to private-version text on load):
@@ -750,8 +773,7 @@ Multiple (KJV Gen 1:1-2):
   names, gray and italic in the reading serif, the words
   exactly as the version provides them, in both plain and
   Strong's renderings and in the parallel and reference
-  renderings. It is not a section heading (REQ-RS-5 takes
-  only type section/subsection titles) and no longer
+  renderings. It is not a section heading and no longer
   appears as ordinary verse text. A label stored at the
   tail of the preceding verse's entry belongs to the verse
   whose speech follows it, across chapter and book
@@ -877,7 +899,8 @@ Multiple (KJV Gen 1:1-2):
 - **REQ-CM-2:** Compare opens a panel titled with the reference
   (`Book Chapter:Verses`, ranges compressed as in REQ-CP-5) showing the
   selected verses in each version, one section per version (short label plus
-  full name). Verse numbers show only when several verses are selected
+  full name), a verse's section heading above it (REQ-RS-5).
+  Verse numbers show only when several verses are selected
   (as in REQ-CP-3/4); a verse a version lacks shows a dash. The selection
   is kept when the panel closes.
 
