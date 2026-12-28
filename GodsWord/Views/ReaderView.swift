@@ -13,9 +13,10 @@ import SwordReader
 /// iPhone, so iPhone layout is unchanged.
 let readingColumnWidth: CGFloat = 720
 
-/// Whether this device is an iPad (REQ-IP-1): the auxiliary
-/// panel is always shown there, with no toggle button and
-/// no swipe-to-collapse. Main-actor isolated because
+/// Whether this device is an iPad (REQ-IP-1): in landscape
+/// the auxiliary panel is always shown there; in portrait
+/// it collapses like iPhone (Dec 28, 2026). Main-actor
+/// isolated because
 /// `UIDevice.current` is; every caller is a view.
 @MainActor var isPadDevice: Bool {
     UIDevice.current.userInterfaceIdiom == .pad
@@ -30,6 +31,21 @@ let readingColumnWidth: CGFloat = 720
 final class ReaderGeometryBox {
     var readerFrame: CGRect = .zero
     var viewportHeight: CGFloat = 0
+}
+
+extension BibleVersion {
+    /// Version-menu label: abbreviation · id, then display name in
+    /// secondary color. The system Menu may override the color;
+    /// rendered result is device-verified.
+    var dropdownLabel: AttributedString {
+        var label = AttributedString(dropdownTitle)
+        if dropdownSubtitle != dropdownTitle {
+            var subtitle = AttributedString("\n" + dropdownSubtitle)
+            subtitle.foregroundColor = .secondary
+            label += subtitle
+        }
+        return label
+    }
 }
 
 struct ReaderView: View {
@@ -55,10 +71,12 @@ struct ReaderView: View {
 
     @State private var showingBookmarks = false
     /// The auxiliary panel starts collapsed on iPhone
-    /// (REQ-AP-1); its toggle is the arrow button in the
-    /// bottom bar. On iPad the panel is always shown and
-    /// this state is not used (REQ-IP-1).
+    /// (REQ-AP-1) and expanded on iPad; its toggle is the
+    /// arrow button in the bottom bar. In iPad landscape
+    /// the panel is always shown regardless (REQ-IP-1) —
+    /// this state then only takes effect back in portrait.
     @State private var panelCollapsed = true
+    @State private var panelStateInitialized = false
     @State private var strongsKey: String?
     @State private var dwellTask: Task<Void, Never>?
     /// Read-aloud playback for the chapter on screen (REQ-RA).
@@ -238,30 +256,29 @@ struct ReaderView: View {
 
     /// Landscape (wider than tall) puts the auxiliary panel
     /// beside the reader instead of below it (REQ-IP-3) —
-    /// reachable only on iPad, which is always expanded,
-    /// while the iPhone stays portrait. A collapsed panel
-    /// never takes the side slot.
+    /// reachable only on iPad, while the iPhone stays
+    /// portrait. Landscape always shows the panel, even
+    /// if it was collapsed in portrait (Dec 28, 2026).
     private var sideBySide: Bool {
         rootHeight > 0 && rootWidth > rootHeight
-            && (isPadDevice || !panelCollapsed)
     }
 
     /// The auxiliary panel: Notes / Commentary / Strong's /
     /// Recents / Highlights tabs (REQ-AP-1). It reads the
     /// same history and the verse selection; the reading
-    /// text is untouched. On iPhone it starts collapsed and
-    /// renders nothing until the bottom-bar toggle opens
-    /// it; on iPad it is always shown (REQ-IP-1).
+    /// text is untouched. Collapsed (iPhone, iPad portrait)
+    /// it renders nothing until the bottom-bar toggle opens
+    /// it; iPad landscape always shows it (REQ-IP-1).
     private var auxiliaryPanel: some View {
         AuxiliaryPanelView(history: history,
                            selectedVerses: selectedVerses,
                            availableVersions: availableVersions,
                            parallelSync: parallelSync,
-                           collapsed: isPadDevice
+                           collapsed: sideBySide
                                ? .constant(false) : $panelCollapsed,
                            totalHeight: rootHeight,
                            sideBySide: sideBySide,
-                           collapsible: !isPadDevice)
+                           collapsible: !sideBySide)
     }
 
     var body: some View {
@@ -288,6 +305,14 @@ struct ReaderView: View {
                                 * CGFloat(personalData.panelHeightPercent)
                                 / 100)
                     }
+                    // Landscape: the screen's right edge is the
+                    // auxiliary panel's, not the reader's, so the
+                    // bookmarks strip must sit on the whole row
+                    // (Dec 28, 2026) — the reader's own strip is
+                    // mid-screen beside the divider here.
+                    .edgeNavigation(onForward: {
+                        showingBookmarks = true
+                    })
                 } else {
                     VStack(spacing: 0) {
                         readerContent
@@ -330,7 +355,13 @@ struct ReaderView: View {
         // clears it when it leaves, so reports never reach a
         // reader that is not there. (On the body, not on
         // readerContent — see the factoring note there.)
-        .onAppear { SwipeBackGuard.shared.onSwipe = handleReaderSwipe }
+        .onAppear {
+            SwipeBackGuard.shared.onSwipe = handleReaderSwipe
+            if !panelStateInitialized {
+                panelStateInitialized = true
+                if isPadDevice { panelCollapsed = false }
+            }
+        }
         .onDisappear { SwipeBackGuard.shared.onSwipe = nil }
     }
 
@@ -669,7 +700,7 @@ struct ReaderView: View {
                     Menu {
                         Picker("Version", selection: versionSelection) {
                             ForEach(availableVersions, id: \.id) { v in
-                                Text(v.shortLabel).tag(v.id)
+                                Text(v.dropdownLabel).tag(v.id)
                             }
                         }
                     } label: {
@@ -930,9 +961,12 @@ struct ReaderView: View {
     /// page. Closes with the hamburger, Done, or a tap on
     /// the pushed reader. Panel width: full width minus a
     /// 56pt sliver of
-    /// pushed main view (Dec 20, 2026).
+    /// pushed main view (Dec 20, 2026). On iPad that rule
+    /// makes the panel nearly full-screen, so it caps at
+    /// 360pt there (Dec 28, 2026); iPhone unchanged.
     private var panelWidth: CGFloat {
-        max(rootWidth - 56, 300)
+        let width = max(rootWidth - 56, 300)
+        return isPadDevice ? min(width, 360) : width
     }
 
     private var settingsDrawer: some View {
@@ -1819,9 +1853,10 @@ struct ReaderView: View {
                     // Auxiliary panel toggle, next to the chapter
                     // controls (REQ-AP-1): an up arrow when the panel
                     // is collapsed, a down arrow when it is open.
-                    // No toggle on iPad, where the panel is always
-                    // shown (REQ-IP-1).
-                    if !isPadDevice {
+                    // No toggle in iPad landscape, where the panel
+                    // is always shown (REQ-IP-1); iPad portrait
+                    // collapses like iPhone (Dec 28, 2026).
+                    if !sideBySide {
                         Button { panelCollapsed.toggle() } label: {
                             Label(panelCollapsed ? "Show Panel" : "Hide Panel",
                                   systemImage: panelCollapsed ? "chevron.up" : "chevron.down")

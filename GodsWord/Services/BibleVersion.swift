@@ -49,10 +49,24 @@ enum BibleVersion: Identifiable, Equatable, Sendable {
     /// versions (e.g. "KJV"), the title for private ones.
     var shortLabel: String {
         switch self {
-        case .sword(let m): return m.id
+        case .sword(let m): return m.info.shortLabel
         case .private(let b): return b.name
         }
     }
+
+    /// Dropdown first line: abbreviation · id (once when the same;
+    /// id keys stored data).
+    var dropdownTitle: String {
+        switch self {
+        case .sword(let m):
+            return shortLabel == m.id ? shortLabel : "\(shortLabel) · \(m.id)"
+        case .private(let b): return b.name
+        }
+    }
+
+    /// Dropdown second line: display name alone, so long names wrap
+    /// to at most two lines total instead of three.
+    var dropdownSubtitle: String { displayName }
 
     var language: String {
         switch self {

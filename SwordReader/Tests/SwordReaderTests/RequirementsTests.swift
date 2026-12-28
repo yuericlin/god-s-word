@@ -577,6 +577,12 @@ final class AuxiliaryPanelRequirementsTests: XCTestCase {
         ModuleInfo(conf: SwordConf(text: text))
     }
 
+    func testShortLabelUsesAbbreviation() {
+        XCTAssertEqual(conf("[cmnCUs889eb]\nAbbreviation=CUVs\nDescription=x").shortLabel, "CUVs")
+        XCTAssertEqual(conf("[KJV]\nDescription=x").shortLabel, "KJV")
+        XCTAssertEqual(conf("[TR]\nAbbreviation=Textus Receptus\nDescription=x").shortLabel, "TR")
+    }
+
     // REQ-AP-4: an OSIS zCom commentary (MHCC's conf shape) is a
     // commentary and is renderable by the panel.
     func testOSISCommentaryIsRenderable() {

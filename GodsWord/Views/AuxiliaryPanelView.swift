@@ -172,9 +172,9 @@ struct AuxiliaryPanelView: View {
     let parallelSync: ParallelSyncState
     /// Owned by ReaderView: the toggle button lives in the reader's
     /// bottom bar, next to the chapter controls (REQ-AP-1). When
-    /// collapsed, the panel renders nothing at all. On iPad
-    /// ReaderView passes a constant false — always shown
-    /// (REQ-IP-1).
+    /// collapsed, the panel renders nothing at all. In iPad
+    /// landscape ReaderView passes a constant false — always
+    /// shown (REQ-IP-1); iPad portrait collapses like iPhone.
     @Binding var collapsed: Bool
     /// The reader view's total height, passed by ReaderView: in
     /// portrait the expanded panel — tab bar plus content — is
@@ -190,8 +190,8 @@ struct AuxiliaryPanelView: View {
     /// full height.
     var sideBySide: Bool = false
     /// Whether the swipe-to-collapse gesture is armed
-    /// (REQ-AP-18): iPhone only — on iPad the panel is
-    /// always shown (REQ-IP-1).
+    /// (REQ-AP-18): everywhere except iPad landscape, where
+    /// the panel is always shown (REQ-IP-1).
     var collapsible: Bool = true
 
     @EnvironmentObject private var personalData: PersonalData
@@ -334,7 +334,7 @@ struct AuxiliaryPanelView: View {
     /// through the tab bar (the divider plus the measured
     /// tab-bar height); a drag starting below that is the
     /// content's scroll. Disarmed where the panel cannot
-    /// collapse (iPad, REQ-IP-1).
+    /// collapse (iPad landscape, REQ-IP-1).
     private var collapseGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .onEnded { value in
@@ -2323,10 +2323,10 @@ struct StrongsFallbackPicker: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(version.shortLabel)
+                                Text(version.dropdownTitle)
                                     .foregroundStyle(.primary)
-                                if version.displayName != version.shortLabel {
-                                    Text(version.displayName)
+                                if version.dropdownSubtitle != version.dropdownTitle {
+                                    Text(version.dropdownSubtitle)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }

@@ -689,7 +689,8 @@ Multiple (KJV Gen 1:1-2):
 - **REQ-RS-2:** The settings side panel is opened by the
   hamburger button at the reader's top-left or a left-edge
   swipe (reader only). It sits behind the reader at full
-  width minus a 56pt sliver: opening pushes the reader
+  width minus a 56pt sliver (capped at 360pt on iPad,
+  Dec 28, 2026): opening pushes the reader
   right instead of overlapping it. The panel holds all
   settings — there is no separate full Settings page
   (Dec 20, 2026). Done, tapping the pushed reader, or the
@@ -936,8 +937,10 @@ Multiple (KJV Gen 1:1-2):
   renders nothing at all — the only trace is a toggle button in the
   reader's bottom bar, next to the chapter controls: an up arrow when
   collapsed (tap to expand), a down arrow when open (tap to collapse).
-  On iPad the panel is always shown, with no toggle button
-  (REQ-IP-1).
+  On iPad the panel starts expanded; in portrait it
+  collapses and expands with the same toggle button, in
+  landscape it is always shown with no toggle button
+  (REQ-IP-1, Dec 28, 2026).
   All of the panel's controls live in a single row at its top, and
   no tab's content carries a header of its own. The row's leftmost
   control is the primary button: it shows the current mode, and
@@ -1103,8 +1106,9 @@ Multiple (KJV Gen 1:1-2):
   its top — never collapses the panel by accident. The swipe must
   also start at or above the bottom of the panel's tab bar: a
   swipe that starts in a tab's content is scrolling, never a
-  collapse, however committed it is. On iPad the gesture is
-  disabled — the panel is always shown (REQ-IP-1).
+  collapse, however committed it is. In iPad landscape the
+  gesture is disabled — the panel is always shown there;
+  iPad portrait collapses like iPhone (REQ-IP-1).
 - **REQ-AP-19:** Scripture references inside a commentary entry
   are tappable links, rendered blue and underlined (the same
   treatment as Strong's numbers, REQ-ST-3). For ThML commentaries
@@ -1941,10 +1945,11 @@ Multiple (KJV Gen 1:1-2):
 
 - **REQ-IP-1:** The app is universal: it runs full-screen on
   iPad in every orientation (Split View included), while the
-  iPhone stays portrait-only. On iPad the auxiliary panel is
-  always shown — no show/hide button in the bottom bar and
-  no swipe-to-collapse (REQ-AP-1, REQ-AP-18); collapsing is
-  an iPhone behavior.
+  iPhone stays portrait-only. On iPad the auxiliary panel
+  starts expanded; in portrait it collapses like iPhone
+  (bottom-bar toggle and swipe-to-collapse, REQ-AP-1,
+  REQ-AP-18), while in landscape it is always shown — no
+  show/hide button and no swipe-to-collapse (Dec 28, 2026).
 - **REQ-IP-2:** Reading text sits in a centered column at
   most 720 points wide instead of stretching across the
   screen; the bookmark ribbons sit at the column's trailing
@@ -1959,6 +1964,9 @@ Multiple (KJV Gen 1:1-2):
   content takes the full height. In portrait it sits below
   the reader with the percentage as its share of the total
   height, as before. Rotating animates between the layouts.
+  In landscape the bookmarks panel's right-edge swipe sits
+  at the screen edge over the auxiliary panel, since the
+  reader's trailing edge is mid-screen there (Dec 28, 2026).
 - **REQ-IP-4:** On iPad the reference chapter view
   (REQ-AP-20) shows in the auxiliary area, in the panel's
   place, instead of as a sheet: Done returns to the panel

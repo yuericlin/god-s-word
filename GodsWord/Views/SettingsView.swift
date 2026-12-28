@@ -853,10 +853,10 @@ struct ParallelSettingsView: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(version.shortLabel)
+                            Text(version.dropdownTitle)
                                 .foregroundStyle(.primary)
-                            if version.displayName != version.shortLabel {
-                                Text(version.displayName)
+                            if version.dropdownSubtitle != version.dropdownTitle {
+                                Text(version.dropdownSubtitle)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
