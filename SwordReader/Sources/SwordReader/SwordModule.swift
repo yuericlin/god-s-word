@@ -428,13 +428,23 @@ public final class SwordModule: @unchecked Sendable {
         else { return [] }
         var out = [(verse: Int, text: String, raw: String)]()
         out.reserveCapacity(count)
+        // A commentary range entry repeats identically at
+        // every verse it covers; convert each unique raw
+        // entry to plain text once per chapter.
+        var plainCache: [String: String] = [:]
         for v in 1 ... count {
             guard let raw = rawVerse(testament: testament, book: book,
                                      chapter: chapter, verse: v)
             else { continue }
-            let text = OsisPlain.plainText(
-                from: OsisPlain.removingSpeakerLabels(
-                    OsisPlain.removingSectionTitles(raw)))
+            let text: String
+            if let cached = plainCache[raw] {
+                text = cached
+            } else {
+                text = OsisPlain.plainText(
+                    from: OsisPlain.removingSpeakerLabels(
+                        OsisPlain.removingSectionTitles(raw)))
+                plainCache[raw] = text
+            }
             out.append((verse: v, text: text, raw: raw))
         }
         return out

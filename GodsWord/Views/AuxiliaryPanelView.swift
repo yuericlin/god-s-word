@@ -1210,7 +1210,11 @@ struct AuxiliaryPanelView: View {
     }
 
     private var commentaryLoadKey: String {
-        "\(resolvedCommentary?.id ?? "none")-\(locationKey)-\(commentaryScope.rawValue)"
+        // Verse scope analyzes only the covering entry, so
+        // its load is keyed by the anchor verse too; Chapter
+        // and Book loads cover the whole chapter/book.
+        let anchor = commentaryScope == .verse ? "-\(anchorVerse)" : ""
+        return "\(resolvedCommentary?.id ?? "none")-\(locationKey)-\(commentaryScope.rawValue)\(anchor)"
     }
 
     /// Whether the Commentary tab has any entry at the current
@@ -1478,11 +1482,28 @@ struct AuxiliaryPanelView: View {
 
     private func loadCommentary() async {
         guard tab == .commentary, let mod = resolvedCommentary else { return }
+        // Verse scope: tapping another verse inside the
+        // already-analyzed entry needs no reload.
+        if commentaryScope == .verse,
+           let entry = CommentaryGrouping.entry(in: commentaryChapter,
+                                                covering: anchorVerse),
+           commentarySegments[entry.startVerse] != nil {
+            return
+        }
         commentaryLoading = true
         defer { commentaryLoading = false }
         do {
             switch commentaryScope {
-            case .verse, .chapter:
+            case .verse:
+                let loaded = try await mod.loadVerseSegments(
+                    testament: history.testament,
+                    book: history.book,
+                    chapter: history.chapter,
+                    verse: anchorVerse)
+                commentaryChapter = loaded.entries
+                commentarySegments = loaded.segments
+                commentaryPlans = loaded.plans
+            case .chapter:
                 let rows = try await mod.loadChapterSegments(
                     testament: history.testament,
                     book: history.book,

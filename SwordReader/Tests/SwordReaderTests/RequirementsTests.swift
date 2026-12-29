@@ -845,6 +845,30 @@ final class AuxiliaryPanelRequirementsTests: XCTestCase {
         XCTAssertNil(CommentaryGrouping.entry(in: grouped, covering: 4))
     }
 
+    // REQ-AP-5 regression (Dec 28, 2026): MHC Matthew 27 took
+    // too long in Verse scope because reference detection ran
+    // once per verse row — 66 times over 6 unique range
+    // entries. Analysis must run once per unique raw entry,
+    // including a raw entry repeated non-consecutively.
+    func testCommentaryDedupeAnalyzesUniqueEntriesOnce() {
+        let rows: [(verse: Int, text: String, raw: String)] = [
+            (verse: 1, text: "entry A", raw: "<p>A</p>"),
+            (verse: 2, text: "entry A", raw: "<p>A</p>"),
+            (verse: 3, text: "entry A", raw: "<p>A</p>"),
+            (verse: 4, text: "entry B", raw: "<p>B</p>"),
+            (verse: 5, text: "entry B", raw: "<p>B</p>"),
+            (verse: 6, text: "entry A", raw: "<p>A</p>"),
+        ]
+        var analyzed: [String] = []
+        let results = CommentaryDedupe.mapUnique(rows) { row in
+            analyzed.append(row.raw)
+            return row.text.uppercased()
+        }
+        XCTAssertEqual(analyzed, ["<p>A</p>", "<p>B</p>"])
+        XCTAssertEqual(results, ["ENTRY A", "ENTRY A", "ENTRY A",
+                                 "ENTRY B", "ENTRY B", "ENTRY A"])
+    }
+
     // REQ-NT-14: book/chapter note keys round-trip and reject bad shapes
     // (version-less since REQ-NT-19).
     func testScopedNoteKeys() {

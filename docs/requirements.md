@@ -980,7 +980,10 @@ Multiple (KJV Gen 1:1-2):
   by repeating the same text at each verse it covers. The Chapter scope
   collapses those consecutive duplicates into verse-range entries
   (`CommentaryGrouping`); the Verse scope shows the single entry
-  covering the selected verse; the Book scope shows the whole book's
+  covering the selected verse and analyzes (reference segments,
+  formatting plan) only that entry, while Chapter/Book analysis is
+  deduped by raw entry (`CommentaryDedupe`) so a range entry is
+  never re-analyzed per verse it covers; the Book scope shows the whole book's
   entries grouped by chapter, chapters collapsed except the one being
   read.
 - **REQ-AP-6:** The commentary shown is `PersonalData.commentaryModuleID`

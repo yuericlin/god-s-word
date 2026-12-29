@@ -633,6 +633,31 @@ public enum CommentaryGrouping {
     }
 }
 
+/// Analysis dedupe for commentary chapters (REQ-AP-5): a range
+/// entry repeats identically at every verse it covers, so
+/// per-entry analysis (reference segments, formatting plan)
+/// runs once per unique raw entry, not once per verse —
+/// Matthew 27 in MHC is 6 entries repeated across 66 verses,
+/// and analyzing every row made the Verse scope spinner-bound
+/// (Dec 28, 2026).
+public enum CommentaryDedupe {
+    /// Maps each row through `transform`, computing it only
+    /// for the first row carrying each distinct raw entry;
+    /// later rows with the same raw reuse that result.
+    public static func mapUnique<T>(
+        _ rows: [(verse: Int, text: String, raw: String)],
+        _ transform: ((verse: Int, text: String, raw: String)) -> T
+    ) -> [T] {
+        var cache: [String: T] = [:]
+        return rows.map { row in
+            if let cached = cache[row.raw] { return cached }
+            let value = transform(row)
+            cache[row.raw] = value
+            return value
+        }
+    }
+}
+
 /// Which version supplies the Strong's rendering of the selected verse
 /// in the auxiliary panel (REQ-AP-7). The version being read wins when it
 /// carries Strong's numbers; otherwise the user's fallback setting;
