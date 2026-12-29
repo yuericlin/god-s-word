@@ -748,6 +748,31 @@ final class AuxiliaryPanelRequirementsTests: XCTestCase {
             translation: 200, predictedEnd: 400, start: 120, headerLimit: 50))
     }
 
+    func testSettingsCloseGesture() {
+        // Committed leftward, horizontally dominant: closes.
+        XCTAssertTrue(SettingsCloseGesture.shouldClose(
+            translationWidth: -51, translationHeight: 0))
+        XCTAssertTrue(SettingsCloseGesture.shouldClose(
+            translationWidth: -120, translationHeight: 40))
+        XCTAssertTrue(SettingsCloseGesture.shouldClose(
+            translationWidth: -120, translationHeight: -40))
+        // At or short of the threshold: never closes (a short
+        // swipe-to-delete reveal must not close the panel).
+        XCTAssertFalse(SettingsCloseGesture.shouldClose(
+            translationWidth: -50, translationHeight: 0))
+        XCTAssertFalse(SettingsCloseGesture.shouldClose(
+            translationWidth: -30, translationHeight: 0))
+        // Rightward and vertical-dominant drags never close.
+        XCTAssertFalse(SettingsCloseGesture.shouldClose(
+            translationWidth: 120, translationHeight: 0))
+        XCTAssertFalse(SettingsCloseGesture.shouldClose(
+            translationWidth: -60, translationHeight: 60))
+        XCTAssertFalse(SettingsCloseGesture.shouldClose(
+            translationWidth: -60, translationHeight: 90))
+        XCTAssertFalse(SettingsCloseGesture.shouldClose(
+            translationWidth: 0, translationHeight: 0))
+    }
+
     // REQ-GS-2: a reader swipe's action is decided by where it
     // starts — the 20pt edge zones belong to the drawer (left) and
     // the edge navigation (right); only the middle turns chapters.

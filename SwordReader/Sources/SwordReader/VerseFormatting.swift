@@ -536,6 +536,22 @@ public enum PanelCollapseGesture {
     }
 }
 
+/// The settings drawer's swipe-to-close decision (REQ-RS-2):
+/// a committed leftward, horizontally dominant drag. The
+/// gesture carrying it is scoped to the Settings root List —
+/// pushed pages own their left swipes (swipe-to-delete).
+public enum SettingsCloseGesture {
+    /// Leftward travel (points) a swipe needs before it can
+    /// close the panel; strictly more than this.
+    public static let minimumTranslation: CGFloat = 50
+
+    public static func shouldClose(translationWidth: CGFloat,
+                                   translationHeight: CGFloat) -> Bool {
+        translationWidth < -minimumTranslation
+            && abs(translationWidth) > abs(translationHeight)
+    }
+}
+
 /// Where a reader swipe starts decides what it does (REQ-GS-2):
 /// a swipe starting in the left edge zone belongs to the settings
 /// drawer, one starting in the right edge zone to the edge

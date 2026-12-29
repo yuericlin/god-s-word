@@ -693,8 +693,14 @@ Multiple (KJV Gen 1:1-2):
   Dec 28, 2026): opening pushes the reader
   right instead of overlapping it. The panel holds all
   settings — there is no separate full Settings page
-  (Dec 20, 2026). Done, tapping the pushed reader, or the
-  hamburger again closes the panel.
+  (Dec 20, 2026). Done, tapping the pushed reader, the
+  hamburger again, or a left swipe on the Settings root
+  page closes the panel. The swipe-to-close gesture is
+  scoped to the root page only (Dec 29, 2026): pushed
+  pages (Dictionary, Commentary, Current version) own
+  their left swipes, so swipe-to-delete there reveals
+  Delete instead of closing the panel
+  (`SettingsCloseGesture` in SwordReader, unit-tested).
 
 - **REQ-RS-9:** All reading text is directly selectable:
   long-press selects in place with handles and the

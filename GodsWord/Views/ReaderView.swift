@@ -970,19 +970,15 @@ struct ReaderView: View {
     }
 
     private var settingsDrawer: some View {
+        // No swipe-to-close gesture here: attached to the whole
+        // drawer it also observed drags on every pushed Settings
+        // page, so a left swipe-to-delete (Dictionary, Commentary,
+        // Current version) closed the panel before Delete could
+        // be tapped (Dec 29, 2026). The gesture lives on the
+        // Settings root List instead (REQ-RS-2).
         SettingsView(history: history, onClose: { showingSettings = false })
             .frame(width: panelWidth)
             .frame(maxHeight: .infinity)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 30)
-                    .onEnded { value in
-                        if value.translation.width < -50,
-                           abs(value.translation.width)
-                               > abs(value.translation.height) {
-                            showingSettings = false
-                        }
-                    }
-            )
     }
 
     private var chapterKey: String {
