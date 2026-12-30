@@ -84,38 +84,76 @@ public struct CommentaryModule: Identifiable, Equatable, Sendable {
              plan: CommentaryFormatting.Plan)]
     {
         let mod = try await ModuleLoader.shared.module(for: installed)
-        // A range entry repeats at every verse it covers;
-        // its plan is computed once per chapter.
-        var planCache: [String: CommentaryFormatting.Plan] = [:]
-        return mod.chapterPlainAndRaw(testament: testament,
-                                      book: book, chapter: chapter)
+        let rows = mod.chapterPlainAndRaw(testament: testament,
+                                          book: book, chapter: chapter)
             .filter { !$0.text.isEmpty }
-            .map { row in
-                let segments = ScriptureReferences.segments(
-                    plain: row.text,
-                    raw: row.raw,
-                    testament: testament, book: book, chapter: chapter)
-                // The plan indexes the text the panel
-                // actually renders — the segments' text —
-                // so its offsets can never drift from the
-                // attributed string they are applied to.
-                let rendered = segments.map { segment in
-                    switch segment {
-                    case .text(let s): return s
-                    case .reference(let display, _): return display
-                    }
-                }.joined()
-                let plan: CommentaryFormatting.Plan
-                if let cached = planCache[row.raw] {
-                    plan = cached
-                } else {
-                    plan = CommentaryFormatting.markupPlan(
-                        raw: row.raw, plain: rendered)
-                        ?? CommentaryFormatting.plan(for: rendered)
-                    planCache[row.raw] = plan
-                }
-                return (verse: row.verse, text: row.text,
-                        segments: segments, plan: plan)
+        // A range entry repeats at every verse it covers;
+        // segments and plan are computed once per unique
+        // raw entry (CommentaryDedupe), not once per verse.
+        let analyzed = CommentaryDedupe.mapUnique(rows) { row in
+            analyze(row, testament: testament, book: book,
+                    chapter: chapter)
+        }
+        return zip(rows, analyzed).map { row, analysis in
+            (verse: row.verse, text: row.text,
+             segments: analysis.segments, plan: analysis.plan)
+        }
+    }
+
+    /// Verse scope (REQ-AP-5): the chapter's grouped entries
+    /// (for the entry range and the scope picker's
+    /// has-entries rule, REQ-AP-9) with segments and plan
+    /// computed for the single entry covering `verse` only —
+    /// the other entries are never analyzed until the
+    /// Chapter or Book scope asks for them. Plain-text
+    /// conversion still walks the chapter, deduped by raw
+    /// entry in `chapterPlainAndRaw`.
+    public func loadVerseSegments(testament: Int, book: Int,
+                                  chapter: Int, verse: Int)
+        async throws
+        -> (entries: [CommentaryGrouping.Entry],
+            segments: [Int: [ScriptureReferences.Segment]],
+            plans: [Int: CommentaryFormatting.Plan])
+    {
+        let mod = try await ModuleLoader.shared.module(for: installed)
+        let rows = mod.chapterPlainAndRaw(testament: testament,
+                                          book: book, chapter: chapter)
+            .filter { !$0.text.isEmpty }
+        let entries = CommentaryGrouping.group(
+            rows.map { (verse: $0.verse, text: $0.text) })
+        guard let entry = CommentaryGrouping.entry(in: entries,
+                                                   covering: verse),
+              let row = rows.first(where: { $0.verse == entry.startVerse })
+        else { return (entries, [:], [:]) }
+        let analysis = analyze(row, testament: testament,
+                               book: book, chapter: chapter)
+        return (entries,
+                [entry.startVerse: analysis.segments],
+                [entry.startVerse: analysis.plan])
+    }
+
+    /// One entry's reference segments and formatting plan.
+    /// The plan indexes the text the panel actually renders
+    /// — the segments' text — so its offsets can never drift
+    /// from the attributed string they are applied to.
+    private func analyze(
+        _ row: (verse: Int, text: String, raw: String),
+        testament: Int, book: Int, chapter: Int
+    ) -> (segments: [ScriptureReferences.Segment],
+          plan: CommentaryFormatting.Plan)
+    {
+        let segments = ScriptureReferences.segments(
+            plain: row.text, raw: row.raw,
+            testament: testament, book: book, chapter: chapter)
+        let rendered = segments.map { segment in
+            switch segment {
+            case .text(let s): return s
+            case .reference(let display, _): return display
             }
+        }.joined()
+        let plan = CommentaryFormatting.markupPlan(
+            raw: row.raw, plain: rendered)
+            ?? CommentaryFormatting.plan(for: rendered)
+        return (segments, plan)
     }
 }

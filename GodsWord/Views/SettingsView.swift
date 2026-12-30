@@ -215,6 +215,24 @@ struct SettingsView: View {
                     }
                 }
             }
+            // Swipe-left-to-close, scoped to this root List only
+            // (REQ-RS-2): pushed pages (Dictionary, Commentary,
+            // Current version) carry swipe-to-delete rows, and a
+            // gesture on the whole drawer closed the panel on
+            // their delete swipe before Delete could be tapped
+            // (Dec 29, 2026). Only when a presenter handed us a
+            // close action — sheet presentations keep dismiss.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 30)
+                    .onEnded { value in
+                        if let onClose,
+                           SettingsCloseGesture.shouldClose(
+                               translationWidth: value.translation.width,
+                               translationHeight: value.translation.height) {
+                            onClose()
+                        }
+                    }
+            )
             .navigationTitle("God's Word")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

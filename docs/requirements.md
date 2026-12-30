@@ -693,8 +693,14 @@ Multiple (KJV Gen 1:1-2):
   Dec 28, 2026): opening pushes the reader
   right instead of overlapping it. The panel holds all
   settings — there is no separate full Settings page
-  (Dec 20, 2026). Done, tapping the pushed reader, or the
-  hamburger again closes the panel.
+  (Dec 20, 2026). Done, tapping the pushed reader, the
+  hamburger again, or a left swipe on the Settings root
+  page closes the panel. The swipe-to-close gesture is
+  scoped to the root page only (Dec 29, 2026): pushed
+  pages (Dictionary, Commentary, Current version) own
+  their left swipes, so swipe-to-delete there reveals
+  Delete instead of closing the panel
+  (`SettingsCloseGesture` in SwordReader, unit-tested).
 
 - **REQ-RS-9:** All reading text is directly selectable:
   long-press selects in place with handles and the
@@ -980,7 +986,10 @@ Multiple (KJV Gen 1:1-2):
   by repeating the same text at each verse it covers. The Chapter scope
   collapses those consecutive duplicates into verse-range entries
   (`CommentaryGrouping`); the Verse scope shows the single entry
-  covering the selected verse; the Book scope shows the whole book's
+  covering the selected verse and analyzes (reference segments,
+  formatting plan) only that entry, while Chapter/Book analysis is
+  deduped by raw entry (`CommentaryDedupe`) so a range entry is
+  never re-analyzed per verse it covers; the Book scope shows the whole book's
   entries grouped by chapter, chapters collapsed except the one being
   read.
 - **REQ-AP-6:** The commentary shown is `PersonalData.commentaryModuleID`

@@ -536,6 +536,22 @@ public enum PanelCollapseGesture {
     }
 }
 
+/// The settings drawer's swipe-to-close decision (REQ-RS-2):
+/// a committed leftward, horizontally dominant drag. The
+/// gesture carrying it is scoped to the Settings root List —
+/// pushed pages own their left swipes (swipe-to-delete).
+public enum SettingsCloseGesture {
+    /// Leftward travel (points) a swipe needs before it can
+    /// close the panel; strictly more than this.
+    public static let minimumTranslation: CGFloat = 50
+
+    public static func shouldClose(translationWidth: CGFloat,
+                                   translationHeight: CGFloat) -> Bool {
+        translationWidth < -minimumTranslation
+            && abs(translationWidth) > abs(translationHeight)
+    }
+}
+
 /// Where a reader swipe starts decides what it does (REQ-GS-2):
 /// a swipe starting in the left edge zone belongs to the settings
 /// drawer, one starting in the right edge zone to the edge
@@ -630,6 +646,31 @@ public enum CommentaryGrouping {
     /// has no entry for it.
     public static func entry(in entries: [Entry], covering verse: Int) -> Entry? {
         entries.first { $0.startVerse <= verse && verse <= $0.endVerse }
+    }
+}
+
+/// Analysis dedupe for commentary chapters (REQ-AP-5): a range
+/// entry repeats identically at every verse it covers, so
+/// per-entry analysis (reference segments, formatting plan)
+/// runs once per unique raw entry, not once per verse —
+/// Matthew 27 in MHC is 6 entries repeated across 66 verses,
+/// and analyzing every row made the Verse scope spinner-bound
+/// (Dec 28, 2026).
+public enum CommentaryDedupe {
+    /// Maps each row through `transform`, computing it only
+    /// for the first row carrying each distinct raw entry;
+    /// later rows with the same raw reuse that result.
+    public static func mapUnique<T>(
+        _ rows: [(verse: Int, text: String, raw: String)],
+        _ transform: ((verse: Int, text: String, raw: String)) -> T
+    ) -> [T] {
+        var cache: [String: T] = [:]
+        return rows.map { row in
+            if let cached = cache[row.raw] { return cached }
+            let value = transform(row)
+            cache[row.raw] = value
+            return value
+        }
     }
 }
 
